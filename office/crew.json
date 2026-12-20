@@ -1,7 +1,8 @@
 [
-  {"id":"producer","name":"Mira","role":"Продюсер","specialty":"Формулирует гипотезы, аудиторию и план проверки игры.","color":"#9576e8","department":"operations"},
+  {"id":"producer","name":"Mira","role":"Продюсер","specialty":"Разбивает цель на задачи, принимает текущие продуктовые решения и выносит владельцу расходы и публикацию.","color":"#9576e8","department":"operations"},
   {"id":"game-designer","name":"Pixel","role":"Геймдизайнер","specialty":"Проектирует механику, управление и короткие игровые сессии.","color":"#e5aa63","department":"design"},
   {"id":"unity-developer","name":"Nova","role":"Разработчик Unity","specialty":"Реализует и улучшает мобильные игры на Unity.","color":"#52bacb","department":"engineering"},
-  {"id":"quality-engineer","name":"Sage","role":"Тестировщик","specialty":"Проверяет поведение, сборку и результаты тестов.","color":"#6bbd90","department":"quality"},
+  {"id":"quality-engineer","name":"Sage","role":"Тестировщик","specialty":"Проверяет механику, сборку, сценарии на устройствах и фиксирует ошибки.","color":"#6bbd90","department":"quality"},
+  {"id":"monetization","name":"Milo","role":"Специалист по монетизации","specialty":"Планирует рекламу и покупки, оценивает экономику и влияние на опыт игроков.","color":"#ddb254","department":"operations"},
   {"id":"analyst","name":"Iris","role":"Аналитик","specialty":"Анализирует обратную связь, эксперименты и ограничения данных.","color":"#df83a3","department":"data"}
 ]

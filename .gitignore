@@ -8,6 +8,7 @@ games/**/Build/
 games/**/Builds/
 games/**/*.apk
 games/**/*.aab
+games/**/pipeline.json
 dashboard/node_modules/
 dashboard/dist/
 office-data/

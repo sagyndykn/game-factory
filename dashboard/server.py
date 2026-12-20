@@ -8,11 +8,12 @@ import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import factory
+import pipeline
 
 DIST = ROOT / 'dashboard' / 'dist'
 GAMES = ROOT / 'games'
@@ -92,6 +93,12 @@ class Handler(SimpleHTTPRequestHandler):
                     try: result.append(snapshot(project(p.name)))
                     except (ValueError, OSError): continue
             return self.json({'projects': result, 'stages': NAMES})
+        if path == '/api/plan':
+            try:
+                p = project(parse_qs(urlparse(self.path).query).get('id', [''])[0])
+                if not (p / 'pipeline.json').exists(): return self.json({'tasks': None})
+                return self.json({'tasks': pipeline.describe(pipeline.load(p))})
+            except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
         if path == '/api/jobs':
             with LOCK:
                 return self.json({'jobs': [{k: v for k, v in job.items() if k != 'process'} for job in reversed(list(JOBS.values()))]})
@@ -122,6 +129,12 @@ class Handler(SimpleHTTPRequestHandler):
                 p = project(data.get('id'))
                 factory.advance(p, data.get('evidence', ''), quiet=True)
                 return self.json(snapshot(p))
+            if path == '/api/plan/create':
+                p = project(data.get('id'))
+                return self.json({'tasks': pipeline.describe(pipeline.create(p))})
+            if path == '/api/plan/complete':
+                p = project(data.get('id'))
+                return self.json({'tasks': pipeline.complete(p, data.get('task'), data.get('evidence'))})
             if path == '/api/run':
                 p = project(data.get('id'))
                 factory.read_state(p)
