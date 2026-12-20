@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Activity, ArrowUpRight, Check, ChevronDown, Circle, Clock3, Copy, FileText, FolderOpen, Gamepad2, LayoutDashboard, ListChecks, Play, Plus, Save, Settings2, Sparkles, Square, Terminal, X} from 'lucide-react';
 import './style.css';
+import Ideas from './Ideas.jsx';
 
 const stageNames = ['Идея','Дизайн','Прототип','Проверка','Игровой тест','Решение'];
 const stageDesc = ['Определите идею и аудиторию','Опишите механику и игровой цикл','Создайте первую версию игры','Проверьте качество и сборку','Покажите игру реальным игрокам','Выберите дальнейший путь'];
@@ -12,7 +13,7 @@ async function api(path, data) {
   if(!res.ok) throw new Error(json.error || 'Ошибка запроса'); return json;
 }
 function App(){
-  const [projects,setProjects]=useState([]), [selected,setSelected]=useState(''), [page,setPage]=useState('overview');
+  const [projects,setProjects]=useState([]), [selected,setSelected]=useState(''), [page,setPage]=useState(new URLSearchParams(window.location.search).get('view')==='ideas'?'ideas':'overview');
   const [jobs,setJobs]=useState([]), [text,setText]=useState(''), [message,setMessage]=useState(''), [modal,setModal]=useState(false);
   const [name,setName]=useState(''), [slug,setSlug]=useState(''), [evidence,setEvidence]=useState('');
   const [plan,setPlan]=useState(null), [planTask,setPlanTask]=useState(''), [planEvidence,setPlanEvidence]=useState('');
@@ -30,14 +31,16 @@ function App(){
       <div className="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
       <button className={'nav '+(page==='overview'?'active':'')} onClick={()=>setPage('overview')}><LayoutDashboard size={18}/> Обзор <span>01</span></button>
       <button className={'nav '+(page==='project'?'active':'')} onClick={()=>setPage('project')}><FolderOpen size={18}/> Мои проекты <span>{String(projects.length).padStart(2,'0')}</span></button>
+      <button className={'nav '+(page==='ideas'?'active':'')} onClick={()=>setPage('ideas')}><Sparkles size={18}/> Идеи и рынок</button>
       <button className={'nav '+(page==='agents'?'active':'')} onClick={()=>setPage('agents')}><Sparkles size={18}/> Инструменты</button>
       <button className={'nav '+(page==='logs'?'active':'')} onClick={()=>setPage('logs')}><Terminal size={18}/> Журнал запусков</button>
       <a className="nav office-link" href="http://127.0.0.1:4300/" target="_blank" rel="noreferrer"><Gamepad2 size={18}/> 3D-офис <ArrowUpRight size={14}/></a>
       <div className="side-bottom"><div className="side-icon"><Activity size={17}/></div><div><strong>Локальная студия</strong><small>Данные на вашем ПК</small></div><span className="online"/></div>
     </aside>
-    <main><header><div className="breadcrumbs">РАБОЧЕЕ ПРОСТРАНСТВО <span>/</span> <b>{page==='overview'?'ОБЗОР':page==='project'?'ПРОЕКТЫ':page==='agents'?'ИНСТРУМЕНТЫ':'ЖУРНАЛ'}</b></div><div className="header-right"><span className="connected"><i style={{background:connected?'#67b484':'#d99c54'}}/> {connected?'Локальное соединение':'Нет соединения'}</span><div className="avatar">GF</div></div></header>
+    <main><header><div className="breadcrumbs">РАБОЧЕЕ ПРОСТРАНСТВО <span>/</span> <b>{page==='overview'?'ОБЗОР':page==='project'?'ПРОЕКТЫ':page==='ideas'?'ИДЕИ И РЫНОК':page==='agents'?'ИНСТРУМЕНТЫ':'ЖУРНАЛ'}</b></div><div className="header-right"><span className="connected"><i style={{background:connected?'#67b484':'#d99c54'}}/> {connected?'Локальное соединение':'Нет соединения'}</span><div className="avatar">GF</div></div></header>
     {message&&<div className="notice" role="alert">{message}<button onClick={()=>setMessage('')}><X size={16}/></button></div>}
-    <div className="content"><div className="title-row"><div><div className="eyebrow"><span/> ВАША ИГРОВАЯ СТУДИЯ</div><h1>{page==='overview'?'Каждая идея заслуживает игры.':page==='project'?'Ваши проекты':page==='agents'?'Рабочие инструменты':'Журнал запусков'}</h1><p>{page==='overview'?'От первой идеи до игры в руках ваших игроков.':page==='project'?'Держите разработку под контролем, шаг за шагом.':page==='agents'?'Подключайте локальные инструменты и запускайте задачи.':'Наблюдайте за выполнением и результатами задач.'}</p></div><button className="primary" onClick={()=>setModal(true)}><Plus size={18}/> Новая игра</button></div>
+    <div className="content"><div className="title-row"><div><div className="eyebrow"><span/> ВАША ИГРОВАЯ СТУДИЯ</div><h1>{page==='overview'?'Каждая идея заслуживает игры.':page==='project'?'Ваши проекты':page==='ideas'?'Идеи для следующей игры':page==='agents'?'Рабочие инструменты':'Журнал запусков'}</h1><p>{page==='overview'?'От первой идеи до игры в руках ваших игроков.':page==='project'?'Держите разработку под контролем, шаг за шагом.':page==='ideas'?'Изучите рынок и выберите, какую гипотезу проверить.':page==='agents'?'Подключайте локальные инструменты и запускайте задачи.':'Наблюдайте за выполнением и результатами задач.'}</p></div><button className="primary" onClick={()=>setModal(true)}><Plus size={18}/> Новая игра</button></div>
+    {page==='ideas'&&<Ideas api={api} action={action} busy={busy} setPage={setPage} setSelected={setSelected}/>}
     {(page==='overview'||page==='project')&&<>
       <div className="section-head"><div><span className="kicker">ВАША РАБОТА</span><h2>Проекты <span className="count">{projects.length}</span></h2></div><div className="project-picker">{projects.length>1&&<select aria-label="Выбрать проект" value={selected} onChange={e=>setSelected(e.target.value)}>{projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>}<button className="text-button" onClick={refresh}>Обновить <span>↻</span></button></div></div>
       {project?<div className="workspace"><div className="main-column"><div className="project-card"><div className="project-visual"><div className="visual-orbit orbit-one"/><div className="visual-orbit orbit-two"/><div className="visual-cube">✦</div><span className="visual-tag">UNITY · MOBILE</span></div><div className="project-details"><div className="card-top"><span className="badge"><i/> В РАБОТЕ</span><button className="dots" onClick={()=>setPage('project')}>···</button></div><h3>{project.name}</h3><p>От идеи к игре, которую полюбят игроки.</p><div className="progress-label"><span>Текущий этап</span><b>{project.stageIndex+1} / 6</b></div><div className="progress"><span style={{width:`${(project.stageIndex+1)/6*100}%`}}/></div><div className="project-footer"><span><span className="mini-icon"><Gamepad2 size={14}/></span> Android · Unity</span><button className="small-link" onClick={()=>setPage('project')}>Открыть проект <ArrowUpRight size={15}/></button></div></div></div>

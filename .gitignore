@@ -9,6 +9,8 @@ games/**/Builds/
 games/**/*.apk
 games/**/*.aab
 games/**/pipeline.json
+games/idea-*/
+market-data/
 dashboard/node_modules/
 dashboard/dist/
 office-data/
