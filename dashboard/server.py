@@ -1,0 +1,169 @@
+"""Loopback dashboard and local workflow API."""
+import json
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import factory
+
+DIST = ROOT / 'dashboard' / 'dist'
+GAMES = ROOT / 'games'
+TOKEN = secrets.token_urlsafe(32)
+JOBS = {}
+LOCK = threading.Lock()
+STAGES = factory.STAGES
+NAMES = ('Идея', 'Дизайн', 'Прототип', 'Проверка', 'Игровой тест', 'Решение')
+
+
+def project(slug):
+    if not isinstance(slug, str) or not slug or any(c not in 'abcdefghijklmnopqrstuvwxyz0123456789-' for c in slug):
+        raise ValueError('Используйте в адресе только a–z, цифры и дефис')
+    path = (GAMES / slug).resolve()
+    if path.parent != GAMES.resolve():
+        raise ValueError('Недопустимый путь')
+    return path
+
+
+def snapshot(path):
+    state = factory.read_state(path)
+    index = STAGES.index(state['stage'])
+    artifact = factory.ARTIFACTS[index]
+    file = path / (artifact + '.md')
+    text = file.read_text(encoding='utf-8') if file.is_file() else ''
+    return {'id': path.name, 'name': state['name'], 'stage': state['stage'], 'stageIndex': index,
+            'history': state['history'], 'artifact': artifact, 'content': text, 'prompt': factory.format_prompt(path)}
+
+
+def worker(job, command, prompt, *, visible=False):
+    try:
+        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' and not visible else 0
+        proc = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.PIPE if prompt is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
+                                bufsize=1, creationflags=flags)
+        with LOCK:
+            job['process'] = proc
+        if proc.stdin:
+            proc.stdin.write(prompt)
+            proc.stdin.close()
+        for line in proc.stdout:
+            with LOCK:
+                job['log'] = (job['log'] + line)[-100000:]
+        code = proc.wait()
+        with LOCK:
+            job.update(status='finished' if code == 0 else 'failed', exitCode=code, process=None)
+    except (OSError, ValueError) as exc:
+        with LOCK:
+            job.update(status='failed', log=job['log'] + '\n' + str(exc), process=None)
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(DIST), **kwargs)
+
+    def json(self, data, code=200):
+        raw = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def safe_origin(self):
+        host = self.headers.get('Host', '')
+        origin = self.headers.get('Origin')
+        return host in ('127.0.0.1:8765', 'localhost:8765') and (not origin or origin in ('http://127.0.0.1:8765', 'http://localhost:8765', 'http://127.0.0.1:5173', 'http://localhost:5173'))
+
+    def do_GET(self):
+        if not self.safe_origin(): return self.json({'error': 'Недопустимый источник'}, 403)
+        path = urlparse(self.path).path
+        if path == '/api/session': return self.json({'token': TOKEN})
+        if path == '/api/projects':
+            result = []
+            for p in sorted(GAMES.iterdir()) if GAMES.exists() else []:
+                if p.is_dir() and (p / 'factory.json').is_file():
+                    try: result.append(snapshot(project(p.name)))
+                    except (ValueError, OSError): continue
+            return self.json({'projects': result, 'stages': NAMES})
+        if path == '/api/jobs':
+            with LOCK:
+                return self.json({'jobs': [{k: v for k, v in job.items() if k != 'process'} for job in reversed(list(JOBS.values()))]})
+        if path.startswith('/api/'): return self.json({'error': 'Не найдено'}, 404)
+        return super().do_GET()
+
+    def do_POST(self):
+        if not self.safe_origin() or self.headers.get('X-Factory-Token') != TOKEN:
+            return self.json({'error': 'Доступ отклонён'}, 403)
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if length > 100000: raise ValueError('Слишком большой запрос')
+            data = json.loads(self.rfile.read(length).decode('utf-8'))
+            path = urlparse(self.path).path
+            if path == '/api/create':
+                p = project(data.get('id'))
+                factory.initialize(p, data.get('name', ''), quiet=True)
+                return self.json(snapshot(p))
+            if path == '/api/save':
+                p = project(data.get('id'))
+                state = factory.read_state(p)
+                idx = STAGES.index(state['stage'])
+                content = data.get('content')
+                if not isinstance(content, str) or len(content) > 50000: raise ValueError('Недопустимый текст')
+                (p / (factory.ARTIFACTS[idx] + '.md')).write_text(content, encoding='utf-8')
+                return self.json(snapshot(p))
+            if path == '/api/advance':
+                p = project(data.get('id'))
+                factory.advance(p, data.get('evidence', ''), quiet=True)
+                return self.json(snapshot(p))
+            if path == '/api/run':
+                p = project(data.get('id'))
+                factory.read_state(p)
+                exe = data.get('executable', '').strip()
+                args = data.get('args', [])
+                prompt = data.get('prompt', '').strip()
+                if not Path(exe).is_absolute() or not Path(exe).is_file() or Path(exe).suffix.lower() in ('.bat', '.cmd', '.ps1'):
+                    raise ValueError('Укажите абсолютный путь к исполняемому файлу; скрипты оболочки не поддерживаются')
+                if not isinstance(args, list) or len(args) > 20 or any(not isinstance(a, str) or len(a) > 500 for a in args):
+                    raise ValueError('Аргументы должны быть списком строк')
+                if not prompt or len(prompt) > 10000: raise ValueError('Задание должно содержать от 1 до 10000 символов')
+                jid = secrets.token_hex(4)
+                job = {'id': jid, 'project': p.name, 'kind': 'task', 'status': 'running', 'log': '', 'started': time.time(), 'process': None}
+                with LOCK: JOBS[jid] = job
+                threading.Thread(target=worker, args=(job, [exe, *args], prompt), daemon=True).start()
+                return self.json({'id': jid})
+            if path == '/api/unity':
+                p = project(data.get('id'))
+                factory.read_state(p)
+                exe = Path(data.get('executable', ''))
+                game = Path(data.get('projectPath', ''))
+                if not exe.is_absolute() or not exe.is_file() or exe.name.lower() != 'unity.exe':
+                    raise ValueError('Укажите абсолютный путь к Unity.exe')
+                if not game.is_absolute() or not (game / 'ProjectSettings' / 'ProjectVersion.txt').is_file():
+                    raise ValueError('Укажите папку существующего проекта Unity')
+                jid = secrets.token_hex(4)
+                job = {'id': jid, 'project': p.name, 'kind': 'editor', 'status': 'running', 'log': '', 'started': time.time(), 'process': None}
+                with LOCK: JOBS[jid] = job
+                threading.Thread(target=worker, args=(job, [str(exe), '-projectPath', str(game), '-logFile', '-'], None), kwargs={'visible': True}, daemon=True).start()
+                return self.json({'id': jid})
+            if path == '/api/stop':
+                with LOCK:
+                    job = JOBS.get(data.get('job'))
+                    if not job or not job['process']: raise ValueError('Процесс не запущен')
+                    if job['kind'] == 'editor': raise ValueError('Закройте редактор в его окне, чтобы сохранить изменения')
+                    job['process'].terminate()
+                return self.json({'ok': True})
+            return self.json({'error': 'Не найдено'}, 404)
+        except (ValueError, OSError, TypeError, json.JSONDecodeError) as exc:
+            return self.json({'error': str(exc)}, 400)
+
+
+if __name__ == '__main__':
+    print('Game Factory: http://127.0.0.1:8765', flush=True)
+    ThreadingHTTPServer(('127.0.0.1', 8765), Handler).serve_forever()
