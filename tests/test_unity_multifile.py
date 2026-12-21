@@ -19,6 +19,18 @@ class MultiFileTest(unittest.TestCase):
                                           {'path':name,'content':'class Evil {}'}]})
             with self.assertRaises(ValueError): unity_worker.files_from_response(unsafe)
 
+    def test_scene_specification_is_bounded(self):
+        payload={'files':[{'path':'FactoryGame.cs','content':'RuntimeInitializeOnLoadMethod'}],
+                 'scene':{'background':'#132a45','objects':[{'name':'Tile','x':0,'y':1,'scale':1,'color':'#FFAA00'}]}}
+        files,scene=unity_worker.parse_response(json.dumps(payload))
+        self.assertEqual(scene['objects'][0]['name'],'Tile')
+        self.assertIn('GameObject("Tile")',unity_worker.scene_builder(scene))
+        payload['scene']['objects'][0]['name']='Bad"); System.Exit(0)'
+        with self.assertRaises(ValueError): unity_worker.parse_response(json.dumps(payload))
+        payload['scene']['objects'][0]['name']='Tile'
+        payload['scene']['objects'][0]['x']=float('nan')
+        with self.assertRaises(ValueError): unity_worker.parse_response(json.dumps(payload))
+
     def test_multiple_files_written_in_copy(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);source=root/'source';card=root/'card';card.mkdir()

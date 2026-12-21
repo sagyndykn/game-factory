@@ -82,8 +82,15 @@ def prepare(project, task_id):
         raw = read_material(project, item['result']) if item['result'] else None
         material.append(item['task']+' — '+(item['summary'] or '')[:300]+'\n'+(raw or b'').decode('utf-8-sig')[:2600])
     if unity:
+        if unity.get('generated'):
+            material.append('В проекте есть стартовая сцена Assets/Scenes/Main.unity с камерой и белый спрайт Resources/FactorySquare. '
+                            'Можно загружать спрайт через Resources.Load<Sprite>("FactorySquare") и создавать объекты в запущенной сцене.')
         material.append("Для задачи прототипа верните в document JSON: {\"files\":[{\"path\":\"FactoryGame.cs\",\"content\":\"...\"}]}. "
                         "От одного до восьми C# файлов, только имена без папок. Включите полный набор файлов, включая неизменённые. "
+                        "Добавьте в тот же JSON поле scene: объект с background в формате #RRGGBB и массивом objects. "
+                        "Каждый объект: name (латинские буквы, цифры и подчёркивание), x, y, scale и color в формате #RRGGBB. "
+                        "До 16 объектов, координаты от -20 до 20, scale от 0.1 до 10. "
+                        "Фабрика создаст сцену с камерой и квадратными спрайтами указанных цветов. "
                         "Не создавайте FactoryTelemetry.cs или FactoryRewardedAds.cs. "
                         "Создайте игровую петлю и экран через RuntimeInitializeOnLoadMethod без ресурсов и сцен. "
                         "При фактическом начале первой партии вызовите Debug.Log(\"GF_ROUND:START\"), "
@@ -121,6 +128,9 @@ def prepare(project, task_id):
                 if len(encoded) > 24000:
                     raise ValueError('Предыдущий код превышает лимит контекста')
                 if sources: material.append('Предыдущие игровые файлы:\n'+encoded)
+            old_scene = project/'unity-attempts'/str(previous_attempt)/'factory-scene.json'
+            if old_scene.is_file() and old_scene.resolve() == project.resolve()/'unity-attempts'/str(previous_attempt)/'factory-scene.json' and old_scene.stat().st_size <= 12000:
+                material.append('Предыдущая сцена:\n'+old_scene.read_text(encoding='utf8'))
         if quality['status'] == 'failed':
             feedback = (quality.get('summary') or '')[:1200]
             previous_quality = quality.get('attempt', 0)
@@ -205,12 +215,15 @@ def start(project, task_id, data):
         try:
             content = invoke(info['executable'],info['prompt'],active)
             if task_id == 'prototype':
-                files = unity_worker.files_from_response(content)
+                files, scene = unity_worker.parse_response(content)
+                if info['unity'].get('generated') and scene is None:
+                    raise ValueError('Для нового проекта требуется описание игровой сцены')
                 directory, log = unity_worker.build(project, attempt, content, info['unity'], active)
                 content = (f'# Прототип\n\n- Проект: {directory.resolve()}\n'
                            f"- Unity: {info['unity']['version']}\n"
                            f"- Файлы: {', '.join('Assets/GameFactory/'+name for name in files)}\n"
-                           f'- Компиляция: успешно. Журнал: {log.resolve()}\n'
+                           + ('- Сцена: Assets/Scenes/FactoryGenerated.unity; ресурс: Assets/Resources/FactoryGeneratedSquare.png\n' if scene else '')
+                           + f'- Компиляция: успешно. Журнал: {log.resolve()}\n'
                            '- Проверка игры и устройства: ожидает тестировщика.\n')
             if original and content.strip() == original.decode('utf-8-sig').strip():
                 raise ValueError('Исполнитель вернул документ без изменений')

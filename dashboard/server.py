@@ -17,6 +17,7 @@ import market
 import pipeline
 import queue_writer
 import unity_project
+import unity_seed
 import unity_quality
 import unity_android
 import android_round
@@ -124,6 +125,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(unity_project.inspect(p))
             except (ValueError, OSError, IndexError) as exc:
                 return self.json({'error': str(exc)}, 400)
+        if path == '/api/unity-seed':
+            try:
+                p = project(parse_qs(urlparse(self.path).query).get('id', [''])[0])
+                return self.json({'seed':unity_seed.latest(p), 'editors':unity_seed.editors()})
+            except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
         if path == '/api/android-build':
             try:
                 p = project(parse_qs(urlparse(self.path).query).get('id', [''])[0])
@@ -196,6 +202,8 @@ class Handler(SimpleHTTPRequestHandler):
                 p = project(data.get('id'))
                 factory.read_state(p)
                 return self.json(unity_project.configure(p, data.get('path'), data.get('admob_test')))
+            if path == '/api/unity-seed':
+                return self.json(unity_seed.start(project(data.get('id')), data.get('version'), data.get('admob_test')), 202)
             if path == '/api/queue/test-unity':
                 attempt = data.get('attempt', 0)
                 if type(attempt) is not int or attempt < 0:
@@ -282,5 +290,6 @@ if __name__ == '__main__':
     for card in GAMES.iterdir() if GAMES.exists() else []:
         if card.is_dir() and (card / 'factory.json').is_file():
             unity_android.recover(card)
+            unity_seed.recover(card)
     print('Game Factory: http://127.0.0.1:8765', flush=True)
     ThreadingHTTPServer(('127.0.0.1', 8765), Handler).serve_forever()

@@ -2,6 +2,7 @@
 import os
 import json
 import re
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -10,7 +11,7 @@ import unity_project
 
 SCRIPT = 'FactoryGame.cs'
 
-def files_from_response(source):
+def parse_response(source):
     if not isinstance(source, str) or len(source.encode('utf8')) > 30000:
         raise ValueError('Игровые файлы превышают лимит')
     if source.lstrip().startswith('{'):
@@ -18,11 +19,13 @@ def files_from_response(source):
             payload = json.loads(source)
         except json.JSONDecodeError as exc:
             raise ValueError('Неверный формат игровых файлов') from exc
-        if not isinstance(payload, dict) or set(payload) != {'files'} or not isinstance(payload['files'], list):
+        if not isinstance(payload, dict) or set(payload) - {'files','scene'} or not isinstance(payload.get('files'), list):
             raise ValueError('Ожидается список игровых файлов')
         entries = payload['files']
+        scene = payload.get('scene')
     else:
         entries = [{'path':SCRIPT, 'content':source}]
+        scene = None
     if not 1 <= len(entries) <= 8:
         raise ValueError('Допускается от одного до восьми файлов')
     files = {}
@@ -39,7 +42,82 @@ def files_from_response(source):
         files[name] = content
     if SCRIPT not in files or 'RuntimeInitializeOnLoadMethod' not in files[SCRIPT]:
         raise ValueError('FactoryGame.cs должен запускаться при старте сцены')
-    return files
+    if scene is not None:
+        if not isinstance(scene,dict) or set(scene) != {'background','objects'}:
+            raise ValueError('Некорректное описание сцены')
+        if not isinstance(scene['background'],str) or not re.fullmatch(r'#[0-9A-Fa-f]{6}',scene['background']):
+            raise ValueError('Цвет сцены должен быть в формате #RRGGBB')
+        if not isinstance(scene['objects'],list) or len(scene['objects']) > 16:
+            raise ValueError('Допускается до 16 объектов сцены')
+        names = set()
+        for obj in scene['objects']:
+            if not isinstance(obj,dict) or set(obj) != {'name','x','y','scale','color'}:
+                raise ValueError('Некорректный объект сцены')
+            if not isinstance(obj['name'],str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',obj['name']) or obj['name'] in names:
+                raise ValueError('Имя объекта недопустимо или повторяется')
+            names.add(obj['name'])
+            if not isinstance(obj['color'],str) or not re.fullmatch(r'#[0-9A-Fa-f]{6}',obj['color']):
+                raise ValueError('Неверный цвет объекта')
+            for key,low,high in [('x',-20,20),('y',-20,20),('scale',0.1,10)]:
+                if type(obj[key]) not in (float,int) or not math.isfinite(obj[key]) or not low <= obj[key] <= high:
+                    raise ValueError('Координаты или размер объекта вне допустимых границ')
+    return files,scene
+
+
+def files_from_response(source):
+    return parse_response(source)[0]
+
+
+def scene_builder(scene):
+    def color(value):
+        return ','.join(str(int(value[i:i+2],16)) for i in (1,3,5)) + ',255'
+    statements = []
+    for index, obj in enumerate(scene['objects']):
+        statements.append(
+            'var item%d = new GameObject("%s"); item%d.transform.position = new Vector3(%sf,%sf,0); '
+            'item%d.transform.localScale = Vector3.one * %sf; '
+            'var sprite%d = item%d.AddComponent<SpriteRenderer>(); '
+            'sprite%d.sprite = square; sprite%d.color = new Color32(%s);' %
+            (index, obj['name'], index, float(obj['x']), float(obj['y']), index, float(obj['scale']),
+             index,index,index,index,color(obj['color'])))
+    return """
+using System.IO;
+using UnityEngine;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+public static class FactorySceneBuilder {
+    public static void Create() {
+        Directory.CreateDirectory("Assets/Scenes");
+        Directory.CreateDirectory("Assets/Resources");
+        var texture = new Texture2D(32,32,TextureFormat.RGBA32,false);
+        var pixels = new Color32[1024];
+        for (int i=0;i<pixels.Length;i++) pixels[i]=new Color32(255,255,255,255);
+        texture.SetPixels32(pixels); texture.Apply();
+        File.WriteAllBytes("Assets/Resources/FactoryGeneratedSquare.png",texture.EncodeToPNG());
+        Object.DestroyImmediate(texture);
+        AssetDatabase.ImportAsset("Assets/Resources/FactoryGeneratedSquare.png",ImportAssetOptions.ForceSynchronousImport);
+        var importer = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/FactoryGeneratedSquare.png");
+        importer.textureType = TextureImporterType.Sprite;
+        importer.spritePixelsPerUnit = 32;
+        importer.SaveAndReimport();
+        var square = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Resources/FactoryGeneratedSquare.png");
+        if (square == null) throw new System.Exception("Sprite unavailable");
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+        var camera = new GameObject("Main Camera");
+        camera.tag = "MainCamera"; camera.transform.position = new Vector3(0,0,-10);
+        var view = camera.AddComponent<Camera>();
+        view.orthographic = true; view.clearFlags = CameraClearFlags.SolidColor;
+        view.backgroundColor = new Color32(%s);
+        camera.AddComponent<AudioListener>();
+        %s
+        var path = "Assets/Scenes/FactoryGenerated.unity";
+        if (!EditorSceneManager.SaveScene(scene,path)) throw new System.Exception("Scene save failed");
+        EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(path,true) };
+        AssetDatabase.SaveAssets();
+        EditorApplication.Exit(0);
+    }
+}
+""" % (color(scene['background']), '\n'.join(statements))
 
 
 def editor(version):
@@ -57,7 +135,7 @@ def prepare(card):
 
 
 def build(card, attempt, source, info, active):
-    files = files_from_response(source)
+    files, scene = parse_response(source)
     root = Path(info['path'])
     destination = card / 'unity-attempts' / str(attempt)
     if destination.exists():
@@ -84,6 +162,17 @@ def build(card, attempt, source, info, active):
         if not any(r.get('url') == 'https://package.openupm.com' and 'com.google' in r.get('scopes', []) for r in registries):
             registries.append({'name':'OpenUPM', 'url':'https://package.openupm.com', 'scopes':['com.google']})
         manifest.write_text(json.dumps(settings,ensure_ascii=False,indent=2),encoding='utf8')
+    if scene:
+        (destination/'factory-scene.json').write_text(json.dumps(scene,ensure_ascii=False,indent=2),encoding='utf8')
+        manifest = destination/'Packages'/'manifest.json'
+        settings = json.loads(manifest.read_text(encoding='utf-8-sig'))
+        settings.setdefault('dependencies', {}).setdefault('com.unity.modules.imageconversion', '1.0.0')
+        manifest.write_text(json.dumps(settings,ensure_ascii=False,indent=2),encoding='utf8')
+        helper = destination/'Assets'/'Editor'/'FactorySceneBuilder.cs'
+        if helper.exists() or (destination/'Assets'/'Scenes'/'FactoryGenerated.unity').exists() or (destination/'Assets'/'Resources'/'FactoryGeneratedSquare.png').exists():
+            raise ValueError('В проекте уже существуют файлы сцены фабрики')
+        helper.parent.mkdir(parents=True,exist_ok=True)
+        helper.write_text(scene_builder(scene),encoding='utf8')
     target = destination / 'Assets' / 'GameFactory'
     if target.exists():
         raise ValueError('В проекте уже есть Assets/GameFactory')
@@ -125,4 +214,29 @@ def build(card, attempt, source, info, active):
         raise ValueError('Unity обнаружил ошибки компиляции. Журнал: '+str(log))
     if not (destination / 'Library' / 'ScriptAssemblies' / 'Assembly-CSharp.dll').is_file():
         raise ValueError('Unity не создал сборку скриптов. Журнал: '+str(log))
+    if scene:
+        scene_log = destination/'unity-scene.log'
+        args = [str(editor(info['version'])), '-batchmode', '-nographics', '-quit',
+                '-projectPath', str(destination.resolve()), '-executeMethod', 'FactorySceneBuilder.Create',
+                '-logFile', str(scene_log.resolve())]
+        with subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              creationflags=flags) as proc:
+            try:
+                guard = nullcontext()
+                if os.name == 'nt':
+                    from writer_windows import lifetime
+                    guard = lifetime(proc)
+                with guard:
+                    import time
+                    deadline = time.monotonic()+600
+                    while proc.poll() is None:
+                        if not active() or time.monotonic()>deadline:
+                            raise ValueError('Создание сцены остановлено или превысило лимит времени')
+                        time.sleep(.5)
+            finally:
+                if proc.poll() is None: proc.kill()
+            if proc.returncode:
+                raise ValueError('Unity не создал сцену; журнал: '+str(scene_log))
+        if not (destination/'Assets/Scenes/FactoryGenerated.unity').is_file() or not (destination/'Assets/Resources/FactoryGeneratedSquare.png').is_file():
+            raise ValueError('Unity не сохранил сцену или ресурс; журнал: '+str(scene_log))
     return destination, log

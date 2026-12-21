@@ -19,7 +19,8 @@ def inspect(project, data=None):
     if not directory.is_absolute():
         raise ValueError('Путь к Unity-проекту должен быть абсолютным')
     directory = directory.resolve()
-    if directory == root or root in directory.parents or directory in root.parents:
+    generated = directory.parent == root/'unity-seeds' and directory.name.isalnum()
+    if directory == root or (root in directory.parents and not generated) or directory in root.parents:
         raise ValueError('Unity-проект должен находиться отдельно от карточки')
     version_file = directory / 'ProjectSettings' / 'ProjectVersion.txt'
     manifest = directory / 'Packages' / 'manifest.json'
@@ -29,7 +30,7 @@ def inspect(project, data=None):
     version = version_file.read_text(encoding='utf-8-sig').splitlines()[0].strip()
     if not version.startswith('m_EditorVersion: '):
         raise ValueError('Не найдена версия редактора Unity')
-    return {'path': str(directory), 'version': version.partition(': ')[2], 'admob_test': data.get('admob_test', False),
+    return {'path': str(directory), 'version': version.partition(': ')[2], 'admob_test': data.get('admob_test', False), 'generated':generated,
             'manifest_sha256': hashlib.sha256(manifest.read_bytes()).hexdigest()}
 
 
