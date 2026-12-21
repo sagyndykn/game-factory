@@ -18,6 +18,7 @@ import pipeline
 import queue_writer
 import unity_project
 import unity_quality
+import unity_android
 
 DIST = ROOT / 'dashboard' / 'dist'
 GAMES = ROOT / 'games'
@@ -120,6 +121,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(unity_project.inspect(p))
             except (ValueError, OSError, IndexError) as exc:
                 return self.json({'error': str(exc)}, 400)
+        if path == '/api/android-build':
+            try:
+                p = project(parse_qs(urlparse(self.path).query).get('id', [''])[0])
+                factory.read_state(p)
+                return self.json({'build': unity_android.latest(p)})
+            except (ValueError, OSError) as exc:
+                return self.json({'error': str(exc)}, 400)
         if path == '/api/market':
             try: return self.json({'report': market.latest(), 'countries': market.COUNTRIES})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
@@ -163,6 +171,10 @@ class Handler(SimpleHTTPRequestHandler):
                 if type(attempt) is not int or attempt < 0:
                     raise ValueError('Недопустимый номер попытки')
                 return self.json(unity_quality.start(project(data.get('id')), attempt), 202)
+            if path == '/api/android/build':
+                return self.json(unity_android.start(project(data.get('id'))), 202)
+            if path == '/api/android/device':
+                return self.json(unity_android.check_device(project(data.get('id'))), 202)
             if path == '/api/queue/preview':
                 preview, _ = queue_writer.prepare(project(data.get('id')), data.get('task'))
                 return self.json(preview)
@@ -231,5 +243,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    for card in GAMES.iterdir() if GAMES.exists() else []:
+        if card.is_dir() and (card / 'factory.json').is_file():
+            unity_android.recover(card)
     print('Game Factory: http://127.0.0.1:8765', flush=True)
     ThreadingHTTPServer(('127.0.0.1', 8765), Handler).serve_forever()

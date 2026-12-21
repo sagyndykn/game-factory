@@ -9,12 +9,15 @@ export default function Queue({project, api, action, busy}) {
   const [note, setNote] = useState('');
   const [version, setVersion] = useState(0);
   const [preview, setPreview] = useState(null);
+  const [android, setAndroid] = useState(null);
   useEffect(()=>{
     let active = true, timer;
     async function update() {
       try {
         const data = await api('plan?id='+encodeURIComponent(project));
         if(active) {setTasks(data.tasks); setError('');}
+        const build = await api('android-build?id='+encodeURIComponent(project));
+        if(active) setAndroid(build.build);
       } catch(e) {if(active) setError(e.message);}
       finally {if(active) timer = setTimeout(update, 3000);}
     }
@@ -40,6 +43,13 @@ export default function Queue({project, api, action, busy}) {
     {tasks.filter(t=>t.id!=='release'&&['running','failed','ready'].includes(t.status)).map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select>
     {current?.status==='running'?<><input aria-label="Краткий результат или причина остановки" value={note} onChange={e=>setNote(e.target.value)} placeholder="Результат или причина остановки"/><button disabled={busy||!note.trim()} onClick={()=>submit('queue/finish')}>Передать результат</button><button disabled={busy||!note.trim()} onClick={()=>submit('queue/fail')}>Прервать попытку</button></>:<button disabled={busy||!current||!['ready','failed'].includes(current.status)} onClick={()=>submit('queue/claim')}>{current?.status==='failed'?'Начать новую попытку':'Взять задачу'}</button>}</div></>}
     {current?.id==='quality'&&['ready','failed'].includes(current.status)&&<button className="secondary" disabled={busy} onClick={()=>submit('queue/test-unity')}>Запустить тесты Unity</button>}
+    {tasks?.find(t=>t.id==='quality')?.status==='completed'&&<div className="idea-detail">
+      <strong>Android</strong><p>{android?.message||'Соберите APK для проверки на телефоне.'}</p>
+      {android?.apk&&<p>APK: games/{project}/{android.apk}</p>}
+      {android?.device_message&&<p>{android.device_message}</p>}
+      <button className="secondary" disabled={busy||android?.status==='running'||android?.device_status==='running'} onClick={()=>action(async()=>{await api('android/build',{id:project});setVersion(v=>v+1)})}>Собрать APK</button>
+      {android?.status==='completed'&&<button className="secondary" disabled={busy||android?.device_status==='running'} onClick={()=>action(async()=>{await api('android/device',{id:project});setVersion(v=>v+1)})}>Проверить запуск на устройстве</button>}
+    </div>}
     {current&&['scope','design','monetization','prototype'].includes(selected)&&['ready','failed'].includes(current.status)&&
       <div><button className="secondary" disabled={busy} onClick={()=>action(async()=>{
         setPreview(null);
