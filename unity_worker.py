@@ -47,6 +47,8 @@ def build(card, attempt, source, info, active):
         raise ValueError('В проекте уже есть Assets/GameFactory')
     target.mkdir()
     (target / SCRIPT).write_text(source,encoding='utf8')
+    shutil.copyfile(Path(__file__).resolve().parent/'factory'/'unity'/'FactoryTelemetry.cs',
+                    target/'FactoryTelemetry.cs')
     log = destination / 'unity-compile.log'
     args = [str(editor(info['version'])), '-batchmode', '-nographics', '-quit',
             '-projectPath', str(destination.resolve()), '-logFile', str(log.resolve())]

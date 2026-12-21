@@ -17,8 +17,12 @@ export default function Cohorts({project, api, action, busy}) {
   const [form,setForm] = useState(initial);
   const [cohort,setCohort] = useState(null);
   const [error,setError] = useState('');
+  const [events,setEvents] = useState(null);
   useEffect(()=>{let alive=true; api('cohorts?id='+encodeURIComponent(project))
     .then(r=>{if(alive)setCohort(r.cohort)})
+    .catch(e=>{if(alive)setError(e.message)}); return ()=>{alive=false}},[project]);
+  useEffect(()=>{let alive=true; api('device-events?id='+encodeURIComponent(project))
+    .then(r=>{if(alive)setEvents(r.events)})
     .catch(e=>{if(alive)setError(e.message)}); return ()=>{alive=false}},[project]);
   function change(key,value) {setForm(current=>({...current,[key]:value}));}
   async function save() {
@@ -33,6 +37,16 @@ export default function Cohorts({project, api, action, busy}) {
   return <section className="panel"><div className="panel-title"><h3>Результаты игроков и экономика</h3></div>
     <p className="hint">Одна запись — одна когорта, версия, страна, канал и период. Неизвестные числа оставьте пустыми.</p>
     {error&&<p role="alert">{error}</p>}
+    <div className="idea-detail"><strong>События тестового устройства</strong>
+      <p>Локальные тестовые сеансы, включая автоматические проверки. Это не данные игроков и не доход.</p>
+      <button className="secondary" disabled={busy} onClick={()=>action(async()=>{
+        const result=await api('device-events',{id:project});setEvents(result.events);
+      })}>Считать события с устройства</button>
+      {events&&<p>Сборка {events.build} · сеансов: {events.sessions}<br/>
+        Сеансов с началом: {events.events.round_start}, с завершением: {events.events.round_finish}, с повтором: {events.events.round_replay}<br/>
+        Тестовая награда предложена: {events.events.reward_offered}, выбрана: {events.events.reward_accepted}, выдана: {events.events.reward_granted}<br/>
+        Доход: нет данных</p>}
+    </div>
     {cohort&&<div className="idea-detail"><strong>{cohort.data.country} · {cohort.data.build} · {cohort.data.channel} · {cohort.data.cohort_date} · {cohort.data.observation_days} дней</strong>
       <p>Завершили первую партию: {fmt(cohort.metrics.completion)}<br/>Начали вторую: {fmt(cohort.metrics.replay)}<br/>Вернулись на следующий день: {fmt(cohort.metrics.d1)}</p>
       <p>Поступления на начавшего: {cohort.metrics.revenue_per_player ?? 'нет данных'} {cohort.data.currency}<br/>Поступления минус указанные затраты: {cohort.metrics.result ?? 'нет данных'} {cohort.data.currency}</p></div>}

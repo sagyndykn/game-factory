@@ -21,6 +21,7 @@ import unity_quality
 import unity_android
 import android_round
 import cohorts
+import device_events
 
 DIST = ROOT / 'dashboard' / 'dist'
 GAMES = ROOT / 'games'
@@ -142,6 +143,11 @@ class Handler(SimpleHTTPRequestHandler):
                 p = project(parse_qs(urlparse(self.path).query).get('id', [''])[0])
                 return self.json({'cohort': cohorts.latest(p)})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
+        if path == '/api/device-events':
+            try:
+                p = project(parse_qs(urlparse(self.path).query).get('id', [''])[0])
+                return self.json({'events': device_events.latest(p)})
+            except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
         if path == '/api/market':
             try: return self.json({'report': market.latest(), 'countries': market.COUNTRIES})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
@@ -193,6 +199,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(android_round.start(project(data.get('id'))), 202)
             if path == '/api/cohorts':
                 return self.json({'cohort': cohorts.save(project(data.get('id')),data.get('cohort'))}, 201)
+            if path == '/api/device-events':
+                return self.json({'events': device_events.collect(project(data.get('id')))})
             if path == '/api/queue/preview':
                 preview, _ = queue_writer.prepare(project(data.get('id')), data.get('task'))
                 return self.json(preview)
