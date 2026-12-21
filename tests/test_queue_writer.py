@@ -176,20 +176,21 @@ target.write_text(json.dumps(dict(status='ready',document=data.decode('utf8'))),
             self.assertEqual(assignment['inputs'][0]['result'],'handoffs/prototype-2.md')
             self.assertEqual(self.send('execute',task='prototype',ticket=preview['ticket'],approved=True)[0],400)
             build.assert_called_once()
-    def test_generated_project_requires_assets_and_passes_spec(self):
+    def test_generated_project_uses_existing_assets_and_passes_spec(self):
         pipeline.complete(self.project,'scope','brief done')
         pipeline.complete(self.project,'design','design done')
         unity=self.project.parent/'unity'; unity.mkdir()
         info={'path':str(unity),'version':'6000.6.11f1','manifest_sha256':'a','generated':True}
+        library = unity/'Assets/Resources/FactoryLibrary/pack'
+        library.mkdir(parents=True)
+        (library/'Tile.png').write_bytes(b'fixture')
         generated=json.dumps({'files':[{'path':'FactoryGame.cs','content':'RuntimeInitializeOnLoadMethod'}],
-            'scene':{'background':'#112233','objects':[{'name':'Gem','x':0,'y':0,'scale':1,'color':'#FFFFFF','sprite':'Tile'}],
-            'assets':{'sprites':[{'name':'Tile','shape':'circle','color':'#FF0000'}],
-                      'animations':[{'name':'Pulse','target':'Gem','preset':'pulse'}],
-                      'sounds':[{'name':'Chime','frequency':440,'duration':0.2}]}}})
+            'scene':{'background':'#112233','objects':[{'name':'Gem','x':0,'y':0,'scale':1,'color':'#FFFFFF','sprite':'pack/Tile.png'}]}})
         with patch.object(queue_writer.unity_worker,'prepare',return_value=info), \
              patch.object(queue_writer.unity_worker,'build',return_value=(unity,unity/'log')) as build, \
              patch.object(queue_writer,'invoke',return_value=generated):
             _,preview=self.send('preview',task='prototype')
+            self.assertIn('pack/Tile.png', preview['prompt'])
             self.assertEqual(self.send('execute',task='prototype',ticket=preview['ticket'],approved=True)[0],202)
             self.until('prototype','completed')
             self.assertEqual(build.call_args.args[2],generated)

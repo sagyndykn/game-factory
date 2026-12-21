@@ -29,7 +29,6 @@ class SeedTest(unittest.TestCase):
                     for name in ('Assets/Scenes','Assets/Resources'):
                         (self.path/name).mkdir(parents=True)
                     (self.path/'Assets/Scenes/Main.unity').write_text('scene')
-                    (self.path/'Assets/Resources/FactorySquare.png').write_bytes(b'png')
                     return 0
                 def poll(self): return 0
                 def kill(self): pass

@@ -82,25 +82,23 @@ def prepare(project, task_id):
         raw = read_material(project, item['result']) if item['result'] else None
         material.append(item['task']+' — '+(item['summary'] or '')[:300]+'\n'+(raw or b'').decode('utf-8-sig')[:2600])
     if unity:
-        if unity.get('generated'):
-            material.append('В проекте есть стартовая сцена Assets/Scenes/Main.unity с камерой и белый спрайт Resources/FactorySquare. '
-                            'Можно загружать спрайт через Resources.Load<Sprite>("FactorySquare") и создавать объекты в запущенной сцене.')
+        library = Path(unity['path'])/'Assets'/'Resources'/'FactoryLibrary'
+        resources = []
+        if library.is_dir() and not library.is_symlink():
+            for item in sorted(library.rglob('*')):
+                if item.is_file() and not item.is_symlink() and item.suffix.lower() in ('.png','.jpg','.wav','.ogg','.mp3','.fbx','.anim'):
+                    resources.append(item.relative_to(library).as_posix())
+                    if len(resources) == 100:
+                        break
+        material.append('Готовые ресурсы в Assets/Resources/FactoryLibrary (до 100 файлов): '+(', '.join(resources) if resources else 'нет')+'. Используйте только готовые файлы; не создавайте изображения, модели, анимации, музыку или звуки. При недостатке ресурсов верните status=blocked.')
         material.append("Для задачи прототипа верните в document JSON: {\"files\":[{\"path\":\"FactoryGame.cs\",\"content\":\"...\"}]}. "
                         "От одного до восьми C# файлов, только имена без папок. Включите полный набор файлов, включая неизменённые. "
-                        "Добавьте в тот же JSON поле scene: объект с background в формате #RRGGBB и массивом objects. "
-                        "Каждый объект: name (латинские буквы, цифры и подчёркивание), x, y, scale и color в формате #RRGGBB. "
-                        "До 16 объектов, координаты от -20 до 20, scale от 0.1 до 10. "
-                        "В scene добавьте assets с массивами sprites, animations, sounds (каждый до 8). "
-                        "sprites: name, shape (square/circle/diamond/star), color (#RRGGBB). "
-                        "Объект может содержать sprite с именем спрайта; цвет объекта умножается на цвет спрайта. "
-                        "animations: name, target (имя объекта сцены), preset (pulse или bounce). "
-                        "sounds: name, frequency (150–1600 Гц), duration (0.05–1 секунды). "
-                        "Имена ресурсов — латинские буквы, цифры и подчёркивание; первое — буква. "
-                        "Звуки доступны через Resources.Load<AudioClip>(\"FactoryGenerated/имя\"). "
-                        "В коде воспроизводите подходящий звук при игровом событии через AudioSource; не запускайте его бесконечно. "
-                        "Фабрика создаст сцену, спрайты, анимации и звуки по описанию. "
+                        "Добавьте поле scene: background в формате #RRGGBB и массив objects (до 16). "
+                        "Объект: name (латинские буквы, цифры и подчёркивание), x, y, scale, color (#RRGGBB); необязательный sprite — относительный путь к готовому PNG внутри FactoryLibrary. "
+                        "Координаты от -20 до 20, scale от 0.1 до 10. "
+                        "Звуки загружайте из Resources/FactoryLibrary по имени без расширения. "
                         "Не создавайте FactoryTelemetry.cs или FactoryRewardedAds.cs. "
-                        "Создайте игровую петлю и экран через RuntimeInitializeOnLoadMethod без ресурсов и сцен. "
+                        "Создайте игровую петлю и экран через RuntimeInitializeOnLoadMethod, используя готовые ресурсы. "
                         "При фактическом начале первой партии вызовите Debug.Log(\"GF_ROUND:START\"), "
                         "при завершении партии Debug.Log(\"GF_ROUND:FINISH\"), "
                         "при начале повторной партии Debug.Log(\"GF_ROUND:REPLAY\"). "
@@ -226,15 +224,11 @@ def start(project, task_id, data):
                 files, scene = unity_worker.parse_response(content)
                 if info['unity'].get('generated') and scene is None:
                     raise ValueError('Для нового проекта требуется описание игровой сцены')
-                if info['unity'].get('generated') and (not scene.get('assets') or
-                        any(not scene['assets'][key] for key in ('sprites','animations','sounds'))):
-                    raise ValueError('Для нового проекта нужны описания спрайта, анимации и звука')
                 directory, log = unity_worker.build(project, attempt, content, info['unity'], active)
                 content = (f'# Прототип\n\n- Проект: {directory.resolve()}\n'
                            f"- Unity: {info['unity']['version']}\n"
                            f"- Файлы: {', '.join('Assets/GameFactory/'+name for name in files)}\n"
-                           + ('- Сцена: Assets/Scenes/FactoryGenerated.unity; ресурс: Assets/Resources/FactoryGeneratedSquare.png\n' if scene else '')
-                           + ('- Ресурсы: Assets/Resources/FactoryGenerated/ (спрайты, анимации и звуки по описанию)\n' if scene and scene.get('assets') else '')
+                           + ('- Сцена: Assets/Scenes/FactoryGenerated.unity\n' if scene else '')
                            + f'- Компиляция: успешно. Журнал: {log.resolve()}\n'
                            '- Проверка игры и устройства: ожидает тестировщика.\n')
             if original and content.strip() == original.decode('utf-8-sig').strip():

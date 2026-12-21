@@ -8,20 +8,6 @@ public static class FactorySeed
     public static void Create()
     {
         Directory.CreateDirectory("Assets/Scenes");
-        Directory.CreateDirectory("Assets/Resources");
-        var texture = new Texture2D(32, 32, TextureFormat.RGBA32, false);
-        var pixels = new Color32[32 * 32];
-        for (int i = 0; i < pixels.Length; i++) pixels[i] = new Color32(255, 255, 255, 255);
-        texture.SetPixels32(pixels);
-        texture.Apply();
-        File.WriteAllBytes("Assets/Resources/FactorySquare.png", texture.EncodeToPNG());
-        Object.DestroyImmediate(texture);
-        AssetDatabase.ImportAsset("Assets/Resources/FactorySquare.png", ImportAssetOptions.ForceSynchronousImport);
-        var importer = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/FactorySquare.png");
-        importer.textureType = TextureImporterType.Sprite;
-        importer.spritePixelsPerUnit = 32;
-        importer.SaveAndReimport();
-
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         var camera = new GameObject("Main Camera");
         camera.tag = "MainCamera";

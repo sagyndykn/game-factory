@@ -97,10 +97,10 @@ def start(card, version, ads):
                 finally:
                     if proc.poll() is None:
                         proc.kill()
-            if not (directory/'Assets/Scenes/Main.unity').is_file() or not (directory/'Assets/Resources/FactorySquare.png').is_file():
-                raise ValueError('Unity не создал сцену или ресурс')
+            if not (directory/'Assets/Scenes/Main.unity').is_file():
+                raise ValueError('Unity не создал сцену')
             unity_project.configure(card, str(directory.resolve()), ads)
-            status, message = 'completed', 'Созданы проект, стартовая сцена и базовый ресурс'
+            status, message = 'completed', 'Созданы проект и стартовая сцена'
         except Exception as exc:
             status, message = 'failed', str(exc)[:700]+'; журнал: '+str((directory/'seed.log').resolve())
         with closing(connect(card)) as db, db:
