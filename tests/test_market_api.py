@@ -45,5 +45,13 @@ class MarketApiTest(unittest.TestCase):
         self.assertTrue((market.GAMES / approved['result']['project_id'] / 'pipeline.json').is_file())
         self.assertEqual(approved['result']['execution'], 'prepared')
 
+    def test_multiple_countries_and_invalid_selection(self):
+        code, result = self.post('/api/market/research', {'countries': ['us', 'gb']})
+        self.assertEqual(code, 200)
+        self.assertEqual(result['report']['countries'], ['us', 'gb'])
+        self.assertEqual(len(result['report']['sources']), 4)
+        self.assertEqual(self.post('/api/market/research', {'countries': []})[0], 400)
+        self.assertEqual(self.post('/api/market/research', {'countries': ['unknown']})[0], 400)
+
 
 if __name__ == '__main__': unittest.main()

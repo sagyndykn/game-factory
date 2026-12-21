@@ -27,6 +27,14 @@ RULES = {
     'runner': (r'\b(endless run|runner|endless running|running game|run and collect)\b', 'раннеры'),
     'puzzle': (r'\b(puzzle|puzzles)\b', 'головоломки'),
 }
+DESCRIPTION_RULES = {
+    'blocks': r'\b(?:block puzzles?|brick puzzles?|place (?:the )?(?:blocks|shapes)|(?:drag|fit|arrange) (?:the )?blocks|block[- ]?blast)\b',
+    'sorting': r'\b(?:sort(?:ing)? (?:items|objects|goods|colors|colours|tiles|blocks|goods)|tidy (?:up|room|house)|organi[sz](?:e|ing) (?:your |the )?(?:room|house|items))\b',
+    'merge': r'\b(?:merge|merging)\b',
+    'matching': r'\b(?:match[- ]?3|match three|matching tiles|match (?:the )?tiles|matching puzzle)\b',
+    'runner': r'\b(?:endless run|runner|endless running|running game|run and collect)\b',
+    'puzzle': r'\b(?:puzzle|puzzles)\b',
+}
 CONCEPTS = {
     'blocks': ('Каскад мастерской', 'Размещайте фигуры, очищайте ряды и создавайте цепные реакции падающими деталями.', 'Игрок строит рекорд без таймера; материалы после очистки украшают небольшую мастерскую.'),
     'sorting': ('Уютная доставка', 'Раскладывайте посылки на полках ограниченного размера, освобождая место для новых.', 'Каждая короткая партия заканчивается украшением одного уголка почтовой лавки.'),
@@ -43,7 +51,7 @@ SPECS = {
     'runner': {'rules': 'Менять дорожки, собирать посылки и избегать препятствий до финиша.', 'end': 'Партия заканчивается на финише или после столкновения по правилам прототипа.', 'prototype': 'Три дорожки, свайп, сбор посылок, препятствия, финиш, счёт и повтор.'},
     'puzzle': {'rules': 'Переставлять элементы дорожек, чтобы соединить источник света со всеми фонарями.', 'end': 'Уровень завершается, когда все фонари соединены; игрок может перезапустить поле.', 'prototype': 'Один набор деталей, три небольших поля, проверка соединений и экран результата.'},
 }
-LIMITATIONS = ['Два рейтинга относятся к одному магазину и не являются независимыми источниками.',
+LIMITATIONS = ['Рейтинги разных стран относятся к одному магазину и не являются независимыми источниками.',
                'Один срез рейтингов App Store отражает позиции в выбранной стране, а не изменение во времени.',
                'Данные iOS не равны спросу, установкам, удержанию или выручке в Google Play.',
                'Ключевые слова в описаниях приблизительно определяют механику; идеи и монетизация — гипотезы, не прогноз успеха.']
@@ -55,6 +63,24 @@ def now(): return datetime.now(timezone.utc).isoformat(timespec='seconds')
 def clean(value, limit=150):
     if not isinstance(value, str): return ''
     return ' '.join(value.split())[:limit]
+
+
+def classify(name, summary):
+    """Record the short matching expression, not a claim about the game's mechanics."""
+    found = {}
+    for tag, (title_pattern, _) in RULES.items():
+        title_hit = re.search(title_pattern, name, re.IGNORECASE)
+        description_hit = re.search(DESCRIPTION_RULES[tag], summary, re.IGNORECASE)
+        hit = title_hit or description_hit
+        if hit:
+            found[tag] = {'field': 'title' if title_hit else 'description', 'term': clean(hit.group(0), 40)}
+    return found
+
+
+def game_key(url):
+    """The same store item may have a different localized URL in each country."""
+    match = re.search(r'/id(\d+)(?:[/?]|$)', url)
+    return 'id:' + match.group(1) if match else url.split('?')[0]
 
 
 def get_chart(country, chart):
@@ -76,27 +102,58 @@ def get_chart(country, chart):
         link = next((x.get('attributes', {}).get('href', '') for x in links if isinstance(x, dict) and x.get('attributes', {}).get('rel') == 'alternate'), '')
         parsed = urlsplit(link)
         if not name or parsed.scheme != 'https' or parsed.hostname != 'apps.apple.com': continue
-        combined = name + ' ' + summary
-        tags = [tag for tag, (pattern, _) in RULES.items() if re.search(pattern, combined, re.IGNORECASE)]
-        games.append({'name': name, 'url': link, 'rank': rank, 'tags': tags})
+        signals = classify(name, summary)
+        games.append({'name': name, 'url': link, 'rank': rank, 'tags': list(signals), 'signals': signals})
     if not games: raise ValueError('Не удалось извлечь проверяемые ссылки на игры')
-    return {'id': chart, 'title': title, 'url': url, 'retrieved_at': now(), 'games': games}
+    return {'id': chart, 'title': title, 'country': country, 'country_name': COUNTRIES[country],
+            'url': url, 'retrieved_at': now(), 'games': games}
 
 
 def ideas_from(sources):
     candidates = []
+    sampled = {}
+    for source in sources:
+        if source.get('country'):
+            sampled.setdefault(source['country'], set()).update(game_key(game['url']) for game in source['games'])
     for key, (_, label) in RULES.items():
-        matches = []
-        seen = set()
+        matches = {}
+        country_matches = {country: set() for country in sampled}
+        observations = {country: [] for country in sampled}
         for source in sources:
             for game in source['games']:
-                if key in game['tags'] and game['url'].split('?')[0] not in seen:
-                    seen.add(game['url'].split('?')[0])
-                    matches.append({'name': game['name'], 'url': game['url'], 'chart': source['title'], 'rank': game['rank']})
+                if key not in game['tags']: continue
+                identity = game_key(game['url'])
+                country = source.get('country')
+                if country:
+                    country_matches.setdefault(country, set()).add(identity)
+                signal = game.get('signals', {}).get(key)
+                evidence = {'name': game['name'], 'url': game['url'], 'chart': source['title'],
+                            'country': country, 'country_name': source.get('country_name'),
+                            'rank': game['rank'], 'signal': signal}
+                if country: observations[country].append(evidence)
+                existing = matches.get(identity)
+                if not existing or (signal and signal.get('field') == 'title' and
+                                    (not existing.get('signal') or existing['signal'].get('field') != 'title')):
+                    matches[identity] = evidence
         if not matches: continue
+        def evidence_order(e):
+            return (not e.get('signal') or e['signal'].get('field') != 'title', e['rank'])
+        evidence, chosen = [], set()
+        for country in sampled:
+            for entry in sorted(observations[country], key=evidence_order):
+                identity = game_key(entry['url'])
+                if identity not in chosen:
+                    evidence.append(entry); chosen.add(identity); break
+        for entry in sorted(matches.values(), key=evidence_order):
+            identity = game_key(entry['url'])
+            if identity not in chosen:
+                evidence.append(entry); chosen.add(identity)
+        by_country = [{'code': code, 'name': COUNTRIES.get(code, code), 'matches': len(ids),
+                       'sample_size': len(sampled[code])}
+                      for code, ids in country_matches.items()]
         name, mechanic, twist = CONCEPTS[key]
         candidates.append({'id': key, 'name': name, 'mechanic': mechanic, 'twist': twist, 'signal': label,
-                           'matches': len(matches), 'evidence': matches[:3],
+                           'matches': len(matches), 'by_country': by_country, 'evidence': evidence[:3],
                            'spec': SPECS[key],
                            'audience': 'Люди, которым нравятся простые мобильные игры и короткие партии; уточнить в тесте.',
                            'hypothesis': 'Игроки поймут правило без длинного обучения и захотят повторить партию.',
@@ -127,52 +184,66 @@ def write_json(path, data):
         if os.path.exists(temp): os.unlink(temp)
 
 
-def compare_history(country, sources, current_time):
+def compare_history(country, sources, current_time, countries=None):
+    wanted = set(countries or [country])
     previous = []
     folder = DATA / 'reports'
     for file in sorted(folder.glob('*.json'), key=lambda x: x.stat().st_mtime, reverse=True)[:100] if folder.exists() else []:
         try:
             report = json.loads(file.read_text(encoding='utf-8'))
             age = (current_time - datetime.fromisoformat(report['created_at'])).total_seconds()
-            if report.get('country') == country and 86400 <= age <= 30 * 86400:
+            if set(report.get('countries') or [report.get('country')]) == wanted and 86400 <= age <= 30 * 86400:
                 previous.append((report['created_at'], report))
         except (ValueError, TypeError, OSError, KeyError): continue
     if not previous: return None
     _, old = max(previous, key=lambda item: item[0])
     charts = []
-    old_sources = {s.get('id'): s for s in old.get('sources', [])}
+    old_sources = {(s.get('country') or old.get('country'), s.get('id')): s for s in old.get('sources', [])}
     for source in sources:
-        old_chart = old_sources.get(source['id'])
+        market = source.get('country') or country
+        old_chart = old_sources.get((market, source['id']))
         if not old_chart: continue
-        before = {g['url'].split('?')[0]: g['rank'] for g in old_chart.get('games', [])}
+        before = {game_key(g['url']): g['rank'] for g in old_chart.get('games', [])}
         gains = []
         new = 0
         for game in source['games']:
-            rank = before.get(game['url'].split('?')[0])
+            rank = before.get(game_key(game['url']))
             if rank is None: new += 1
             elif rank > game['rank']:
                 gains.append({'name': game['name'], 'url': game['url'], 'from': rank, 'to': game['rank']})
         gains.sort(key=lambda g: g['from'] - g['to'], reverse=True)
-        charts.append({'title': source['title'], 'new_entries': new, 'risers': gains[:3]})
+        charts.append({'title': source['title'], 'country': market,
+                       'country_name': COUNTRIES.get(market, market), 'new_entries': new, 'risers': gains[:3]})
     return {'previous_at': old['created_at'], 'charts': charts} if charts else None
 
 
-def research(country='us'):
-    if country not in COUNTRIES: raise ValueError('Страна не поддерживается')
+def research(country='us', countries=None):
+    if countries is None: countries = [country]
+    if (not isinstance(countries, list) or not 1 <= len(countries) <= len(COUNTRIES)
+            or any(not isinstance(item, str) or item not in COUNTRIES for item in countries)
+            or len(set(countries)) != len(countries)):
+        raise ValueError('Выберите от одной до трёх поддерживаемых стран без повторов')
+    country = countries[0]
     sources, errors = [], []
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        requests = {name: pool.submit(get_chart, country, name) for name in CHARTS}
-        for name, future in requests.items():
-            try: sources.append(future.result())
-            except Exception as exc: errors.append({'source': CHARTS[name][1], 'error': clean(str(exc), 180)})
+    with ThreadPoolExecutor(max_workers=min(4, len(countries) * len(CHARTS))) as pool:
+        requests = {(region, name): pool.submit(get_chart, region, name) for region in countries for name in CHARTS}
+        for (region, name), future in requests.items():
+            try:
+                source = future.result()
+                source.setdefault('country', region)
+                source.setdefault('country_name', COUNTRIES[region])
+                sources.append(source)
+            except Exception as exc: errors.append({'source': CHARTS[name][1], 'country': region,
+                                                    'country_name': COUNTRIES[region], 'error': clean(str(exc), 180)})
     if not sources: raise ValueError('Источники недоступны; идеи не созданы. Проверьте интернет и повторите исследование.')
     candidates = ideas_from(sources)
     if not candidates: raise ValueError('В доступных данных не найдено подходящих сигналов; идеи не созданы.')
-    report = {'version': 1, 'id': secrets.token_hex(6), 'country': country, 'country_name': COUNTRIES[country],
+    report = {'version': 1, 'id': secrets.token_hex(6), 'country': country, 'countries': countries,
+              'country_name': ', '.join(COUNTRIES[region] for region in countries),
               'created_at': now(), 'sources': sources, 'errors': errors, 'limitations': LIMITATIONS,
-              'method': 'Поиск заданных ключевых слов в названиях и описаниях. Выбор из заранее подготовленных концепций, не прогноз популярности.',
+              'method': 'Поиск заданных слов и фраз в названиях и описаниях; повторяющиеся игры считаются один раз в каждой стране. Выбор из заранее подготовленных концепций, не прогноз популярности.',
               'ideas': candidates, 'approvals': {}}
-    report['comparison'] = compare_history(country, sources, datetime.fromisoformat(report['created_at']))
+    report['comparison'] = compare_history(country, sources, datetime.fromisoformat(report['created_at']), countries)
     write_json(DATA / 'latest.json', report)
     write_json(DATA / 'reports' / (report['id'] + '.json'), report)
     return report
@@ -203,7 +274,7 @@ def approve(report_id, idea_id):
         with tempfile.TemporaryDirectory(prefix='.idea-', dir=GAMES) as temp:
             staging = Path(temp) / 'project'
             factory.initialize(staging, idea['name'], quiet=True)
-            refs = '\n'.join(f"- {e['name']} — {e['chart']}, позиция {e['rank']}: {e['url']}" for e in idea['evidence'])
+            refs = '\n'.join(f"- {e['name']} — {e.get('country_name') or report['country_name']}, {e['chart']}, позиция {e['rank']}: {e['url']}" for e in idea['evidence'])
             brief = f"# {idea['name']}\n\n- Платформа: Android, Unity.\n- Аудитория: {idea['audience']}\n- Механика: {idea['mechanic']}\n- Отличие: {idea['twist']}\n- Гипотеза: {idea['hypothesis']}\n- Канал привлечения, бюджет и критерии продолжения: определить до теста.\n\n## Источники исследования\n\n{refs}\n\nДата исследования: {report['created_at']}. Данные iOS не являются прогнозом результатов Android.\n"
             (staging / 'brief.md').write_text(brief, encoding='utf-8')
             (staging / 'design.md').write_text(f"# Дизайн прототипа\n\n- Механика: {idea['mechanic']}\n- Правила: {idea['spec']['rules']}\n- Окончание: {idea['spec']['end']}\n- Отличие: {idea['twist']}\n- Состав первой версии: {idea['spec']['prototype']}\n- Управление: касание или перетаскивание одним пальцем.\n- Не входит в первый тест: магазин и платные подключения.\n", encoding='utf-8')

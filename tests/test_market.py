@@ -82,5 +82,50 @@ class MarketTest(unittest.TestCase):
         market.write_json(market.DATA / 'reports' / 'old.json', older)
         self.assertIsNone(market.compare_history('us', [source], datetime.now(timezone.utc)))
 
+    def test_classifier_distinguishes_title_and_relevant_description(self):
+        self.assertEqual(market.classify('Block Blast', 'A strategy game')['blocks']['field'], 'title')
+        self.assertEqual(market.classify('Colour Garden', 'Drag blocks to complete the board')['blocks']['field'], 'description')
+        self.assertNotIn('blocks', market.classify('Board Journey', 'Your rivals can block your path'))
+        self.assertEqual(market.classify('Tidy Room', '')['sorting']['term'], 'Tidy')
+
+    def test_multi_country_samples_and_deduplicates_apps(self):
+        def regional(country, name):
+            link = f'https://apps.apple.com/{country}/app/shared/id111?source=chart'
+            game = {'name': 'Block Game', 'url': link, 'rank': 1, 'tags': ['blocks'],
+                    'signals': {'blocks': {'field': 'title', 'term': 'Block'}}}
+            unique = {'name': 'Another Game', 'url': f'https://apps.apple.com/{country}/app/other/id222',
+                      'rank': 2, 'tags': [], 'signals': {}}
+            return {'id': name, 'title': name, 'url': 'https://example.com/chart',
+                    'retrieved_at': market.now(), 'games': [game, unique]}
+        with patch.object(market, 'get_chart', side_effect=regional):
+            report = market.research(countries=['us', 'gb'])
+        self.assertEqual(report['countries'], ['us', 'gb'])
+        self.assertEqual(len(report['sources']), 4)
+        idea = report['ideas'][0]
+        self.assertEqual(idea['matches'], 1)
+        self.assertEqual([(c['code'], c['matches'], c['sample_size']) for c in idea['by_country']],
+                         [('us', 1, 2), ('gb', 1, 2)])
+        self.assertEqual(idea['evidence'][0]['signal']['term'], 'Block')
+        with self.assertRaises(ValueError): market.research(countries=[])
+        with self.assertRaises(ValueError): market.research(countries=['us', 'us'])
+
+    def test_partial_country_failure_is_identified(self):
+        def partial(country, name):
+            if country == 'gb': raise OSError('offline')
+            return chart(country, name)
+        with patch.object(market, 'get_chart', side_effect=partial):
+            report = market.research(countries=['us', 'gb'])
+        self.assertEqual(len(report['errors']), 2)
+        self.assertEqual({e['country'] for e in report['errors']}, {'gb'})
+        self.assertEqual([c['code'] for c in report['ideas'][0]['by_country']], ['us'])
+
+    def test_history_does_not_compare_different_country_sets(self):
+        source = {**chart('us', 'free'), 'country': 'us'}
+        old = {'country': 'us', 'countries': ['us', 'gb'],
+               'created_at': (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(), 'sources': [source]}
+        market.write_json(market.DATA / 'reports' / 'old.json', old)
+        self.assertIsNone(market.compare_history('us', [source], datetime.now(timezone.utc), ['us']))
+        self.assertIsNotNone(market.compare_history('gb', [source], datetime.now(timezone.utc), ['gb', 'us']))
+
 
 if __name__ == '__main__': unittest.main()

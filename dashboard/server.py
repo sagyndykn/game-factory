@@ -141,7 +141,7 @@ class Handler(SimpleHTTPRequestHandler):
                 p = project(data.get('id'))
                 return self.json({'tasks': pipeline.complete(p, data.get('task'), data.get('evidence'))})
             if path == '/api/market/research':
-                with MARKET_LOCK: report = market.research(data.get('country', 'us'))
+                with MARKET_LOCK: report = market.research(data.get('country', 'us'), data.get('countries'))
                 return self.json({'report': report})
             if path == '/api/market/approve':
                 if data.get('approved') is not True: raise ValueError('Необходимо явное согласие на выбранную идею')
