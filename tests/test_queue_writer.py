@@ -107,3 +107,37 @@ target.write_text(json.dumps(dict(status='ready',document=data.decode('utf8'))),
             script = "import sys,time; sys.stdin.buffer.read(); time.sleep(15)"
             with self.assertRaisesRegex(ValueError,'остановлена'):
                 queue_writer.invoke('offline','task',lambda: False)
+    def test_prototype_consent_and_handoff(self):
+        pipeline.complete(self.project,'scope','brief done')
+        pipeline.complete(self.project,'design','design done')
+        info = {'path':str(self.project.parent/'unity'), 'version':'6000.6.11f1', 'manifest_sha256':'a'}
+        unity = Path(info['path'])
+        unity.mkdir()
+        log = unity/'compile.log'
+        with patch.object(queue_writer.unity_worker,'prepare',return_value=info), \
+             patch.object(queue_writer.unity_worker,'build',return_value=(unity,log)) as build, \
+             patch.object(queue_writer,'invoke',return_value='[RuntimeInitializeOnLoadMethod] void Start() {}') as invoke:
+            code, preview = self.send('preview',task='prototype')
+            self.assertEqual(code,200)
+            self.assertEqual(self.send('execute',task='prototype',ticket=preview['ticket'])[0],400)
+            invoke.assert_not_called()
+            self.assertEqual(self.send('execute',task='prototype',ticket=preview['ticket'],approved=True)[0],202)
+            self.until('prototype','completed')
+            result = next(t for t in pipeline.describe(pipeline.load(self.project)) if t['id']=='quality')
+            self.assertEqual(result['status'],'ready')
+            report = (self.project/result['inputs'][0]['result']).read_text(encoding='utf8')
+            self.assertIn(str(unity.resolve()),report)
+            self.assertIn('ожидает тестировщика',report)
+            build.assert_called_once()
+    def test_failed_compile_keeps_quality_waiting(self):
+        pipeline.complete(self.project,'scope','brief done')
+        pipeline.complete(self.project,'design','design done')
+        info = {'path':str(self.project.parent/'unity'), 'version':'6000.6.11f1','manifest_sha256':'a'}
+        with patch.object(queue_writer.unity_worker,'prepare',return_value=info), \
+             patch.object(queue_writer.unity_worker,'build',side_effect=ValueError('compile failed')), \
+             patch.object(queue_writer,'invoke',return_value='bad code'):
+            _, preview = self.send('preview',task='prototype')
+            self.assertEqual(self.send('execute',task='prototype',ticket=preview['ticket'],approved=True)[0],202)
+            self.until('prototype','failed')
+            quality = next(t for t in pipeline.describe(pipeline.load(self.project)) if t['id']=='quality')
+            self.assertEqual(quality['status'],'waiting')

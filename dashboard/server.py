@@ -16,6 +16,7 @@ import factory
 import market
 import pipeline
 import queue_writer
+import unity_project
 
 DIST = ROOT / 'dashboard' / 'dist'
 GAMES = ROOT / 'games'
@@ -112,6 +113,12 @@ class Handler(SimpleHTTPRequestHandler):
                 if not (p / 'pipeline.json').exists(): return self.json({'tasks': None})
                 return self.json({'tasks': pipeline.describe(pipeline.load(p))})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
+        if path == '/api/unity-project':
+            try:
+                p = project(parse_qs(urlparse(self.path).query).get('id', [''])[0])
+                return self.json(unity_project.inspect(p))
+            except (ValueError, OSError, IndexError) as exc:
+                return self.json({'error': str(exc)}, 400)
         if path == '/api/market':
             try: return self.json({'report': market.latest(), 'countries': market.COUNTRIES})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)

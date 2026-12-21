@@ -14,9 +14,10 @@ import time
 from pathlib import Path
 
 import pipeline
+import unity_worker
 
 ROOT = Path(__file__).resolve().parent
-ROLE_FILES = {'scope': 'idea', 'design': 'design', 'monetization': 'monetization'}
+ROLE_FILES = {'scope': 'idea', 'design': 'design', 'monetization': 'monetization', 'prototype': 'prototype'}
 KEY = secrets.token_bytes(32)
 TIMEOUT = 180
 
@@ -64,6 +65,7 @@ def prepare(project, task_id):
     original = read_material(project, task['expected'])
     draft = (original or b'').decode('utf-8-sig')
     role = (ROOT/'factory/roles'/f'{ROLE_FILES[task_id]}.md').read_text(encoding='utf8')
+    unity = unity_worker.prepare(project) if task_id == 'prototype' else None
     material = [f"Проект: {project.name}. {task['role']}. {task['title']}.", role,
                 "Подготовьте документ на русском до 450 слов в поле document. Укажите status=ready. "
                 "Если исходных фактов недостаточно для задачи, укажите status=blocked и краткую причину. "
@@ -73,13 +75,17 @@ def prepare(project, task_id):
     for item in task['inputs']:
         raw = read_material(project, item['result']) if item['result'] else None
         material.append(item['task']+' — '+(item['summary'] or '')[:300]+'\n'+(raw or b'').decode('utf-8-sig')[:2600])
+    if unity:
+        material.append("Для задачи прототипа верните в document только исходный код одного C# файла Unity. "
+                        "Создайте игровую петлю и экран через RuntimeInitializeOnLoadMethod без ресурсов и сцен. "
+                        "Не используйте UnityEditor. Ничего не утверждайте о тестах. Версия Unity: "+unity['version'])
     prompt = '\n\n'.join(material)
     previous = task.get('attempt', 0)
     signature = json.dumps([str(project.resolve()),task_id,previous,str(path),limit,prompt,
-                            hashlib.sha256(original or b'').hexdigest()],ensure_ascii=False).encode()
+                            hashlib.sha256(original or b'').hexdigest(),unity],ensure_ascii=False).encode()
     ticket = hmac.new(KEY, signature, hashlib.sha256).hexdigest()
     return dict(ticket=ticket, prompt=prompt, previous=previous, budget=limit,
-                expected=task['expected'], executable=str(path)), original
+                expected=task['expected'], executable=str(path), unity=unity), original
 
 
 def invoke(path, prompt, still_running):
@@ -141,11 +147,18 @@ def start(project, task_id, data):
     def work():
         try:
             content = invoke(info['executable'],info['prompt'],active)
+            if task_id == 'prototype':
+                directory, log = unity_worker.build(project, attempt, content, info['unity'], active)
+                content = (f'# Прототип\n\n- Проект: {directory.resolve()}\n'
+                           f"- Unity: {info['unity']['version']}\n"
+                           f'- Файл: Assets/GameFactory/FactoryGame.cs\n'
+                           f'- Компиляция: успешно. Журнал: {log.resolve()}\n'
+                           '- Проверка игры и устройства: ожидает тестировщика.\n')
             if original and content.strip() == original.decode('utf-8-sig').strip():
                 raise ValueError('Исполнитель вернул документ без изменений')
             pipeline.finish(project,task_id,attempt,'Документ подготовлен исполнителем',
                             generated=content,original=original)
-        except (ValueError,OSError,sqlite3.Error) as exc:
+        except Exception as exc:
             try:
                 pipeline.finish(project,task_id,attempt,str(exc),failure=True)
             except ValueError:
