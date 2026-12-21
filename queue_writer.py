@@ -82,14 +82,21 @@ def prepare(project, task_id):
         raw = read_material(project, item['result']) if item['result'] else None
         material.append(item['task']+' — '+(item['summary'] or '')[:300]+'\n'+(raw or b'').decode('utf-8-sig')[:2600])
     if unity:
-        library = Path(unity['path'])/'Assets'/'Resources'/'FactoryLibrary'
         resources = []
-        if library.is_dir() and not library.is_symlink():
-            for item in sorted(library.rglob('*')):
-                if item.is_file() and not item.is_symlink() and item.suffix.lower() in ('.png','.jpg','.wav','.ogg','.mp3','.fbx','.anim'):
-                    resources.append(item.relative_to(library).as_posix())
-                    if len(resources) == 100:
+        libraries = [Path(unity['path'])/'Assets'/'Resources'/'FactoryLibrary', Path(project)/'asset-library']
+        for library in libraries:
+            if library.is_dir() and not library.is_symlink():
+                for folder in sorted(p for p in library.iterdir() if p.is_dir() and not p.is_symlink()):
+                    for item in sorted(folder.rglob('*'))[:5000]:
+                        if item.is_file() and not item.is_symlink() and item.suffix.lower() in ('.png','.jpg','.wav','.ogg','.mp3','.fbx','.anim'):
+                            resources.append(item.relative_to(library).as_posix())
+                            if sum(x.startswith(folder.name+'/') for x in resources) >= 30:
+                                break
+                    if len(resources) >= 100:
                         break
+            if len(resources) >= 100:
+                break
+        resources = resources[:100]
         material.append('Готовые ресурсы в Assets/Resources/FactoryLibrary (до 100 файлов): '+(', '.join(resources) if resources else 'нет')+'. Используйте только готовые файлы; не создавайте изображения, модели, анимации, музыку или звуки. При недостатке ресурсов верните status=blocked.')
         material.append("Для задачи прототипа верните в document JSON: {\"files\":[{\"path\":\"FactoryGame.cs\",\"content\":\"...\"}]}. "
                         "От одного до восьми C# файлов, только имена без папок. Включите полный набор файлов, включая неизменённые. "

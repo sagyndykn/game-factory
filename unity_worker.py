@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import unity_project
+import assets_catalog
 
 SCRIPT = 'FactoryGame.cs'
 
@@ -139,6 +140,7 @@ def build(card, attempt, source, info, active):
             if item.is_symlink() or getattr(item.stat(follow_symlinks=False), 'st_file_attributes', 0) & 0x400:
                 raise ValueError('Unity-проект содержит ссылку: ' + str(item))
         shutil.copytree(src,destination/name)
+    assets_catalog.copy_to_unity(card, destination)
     if info.get('admob_test'):
         manifest = destination/'Packages'/'manifest.json'
         settings = json.loads(manifest.read_text(encoding='utf-8-sig'))

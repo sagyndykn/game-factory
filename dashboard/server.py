@@ -17,6 +17,7 @@ import market
 import pipeline
 import queue_writer
 import unity_project
+import assets_catalog
 import unity_seed
 import unity_quality
 import unity_android
@@ -119,6 +120,13 @@ class Handler(SimpleHTTPRequestHandler):
                 if not (p / 'pipeline.json').exists(): return self.json({'tasks': None})
                 return self.json({'tasks': pipeline.describe(pipeline.load(p))})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
+        if path == '/api/assets':
+            try:
+                params = parse_qs(urlparse(self.path).query)
+                p = project(params.get('id', [''])[0])
+                factory.read_state(p)
+                return self.json({'packs': assets_catalog.search(params.get('q', [''])[0]), 'installed': assets_catalog.installed(p)})
+            except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
         if path == '/api/unity-project':
             try:
                 p = project(parse_qs(urlparse(self.path).query).get('id', [''])[0])
@@ -198,6 +206,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json({'tasks': pipeline.describe(pipeline.create(p))})
             if path == '/api/queue/local':
                 return self.json({'tasks': pipeline.run_local(project(data.get('id')))})
+            if path == '/api/assets/install':
+                return self.json(assets_catalog.install(project(data.get('id')), data.get('pack')))
             if path == '/api/unity-project':
                 p = project(data.get('id'))
                 factory.read_state(p)
