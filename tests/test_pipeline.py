@@ -45,5 +45,17 @@ class PipelineTest(unittest.TestCase):
         path.write_text(json.dumps(data), encoding='utf-8')
         with self.assertRaises(ValueError): pipeline.load(self.project)
 
+    def test_import_preserves_old_completion_once(self):
+        path = self.project / 'pipeline.json'
+        old = json.loads(path.read_text(encoding='utf-8'))
+        old['tasks'][0].update(evidence='Original brief', completed_at='2026-01-01T12:00:00Z')
+        path.write_text(json.dumps(old), encoding='utf-8')
+        first = pipeline.describe(pipeline.load(self.project))
+        self.assertEqual(first[0]['completed_at'], '2026-01-01T12:00:00Z')
+        self.assertEqual(first[1]['inputs'][0]['summary'], 'Original brief')
+        old['tasks'][0]['evidence'] = 'Changed after import'
+        path.write_text(json.dumps(old), encoding='utf-8')
+        self.assertEqual(pipeline.describe(pipeline.load(self.project)), first)
+
 
 if __name__ == '__main__': unittest.main()

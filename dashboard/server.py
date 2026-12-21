@@ -88,6 +88,16 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.safe_origin(): return self.json({'error': 'Недопустимый источник'}, 403)
         path = urlparse(self.path).path
         if path == '/api/session': return self.json({'token': TOKEN})
+        if path == '/api/office-queue':
+            tasks = []
+            for plan in sorted(GAMES.glob('*/pipeline.json')):
+                try:
+                    p = project(plan.parent.name)
+                    for task in pipeline.describe(pipeline.load(p)):
+                        tasks.append({**task, 'project': p.name})
+                except (ValueError, OSError) as exc:
+                    return self.json({'error': str(exc)}, 400)
+            return self.json({'tasks': tasks})
         if path == '/api/projects':
             result = []
             for p in sorted(GAMES.iterdir()) if GAMES.exists() else []:
@@ -137,9 +147,21 @@ class Handler(SimpleHTTPRequestHandler):
             if path == '/api/plan/create':
                 p = project(data.get('id'))
                 return self.json({'tasks': pipeline.describe(pipeline.create(p))})
+            if path == '/api/queue/local':
+                return self.json({'tasks': pipeline.run_local(project(data.get('id')))})
             if path == '/api/plan/complete':
                 p = project(data.get('id'))
                 return self.json({'tasks': pipeline.complete(p, data.get('task'), data.get('evidence'))})
+            if path in ('/api/queue/claim', '/api/queue/finish', '/api/queue/fail'):
+                p = project(data.get('id'))
+                task = data.get('task')
+                attempt = data.get('attempt', 0)
+                if type(attempt) is not int or attempt < 0:
+                    raise ValueError('Недопустимый номер попытки')
+                if path.endswith('/claim'):
+                    return self.json(pipeline.claim(p, task, attempt))
+                pipeline.finish(p, task, attempt, data.get('summary'), failure=path.endswith('/fail'))
+                return self.json({'tasks': pipeline.describe(pipeline.load(p))})
             if path == '/api/market/research':
                 with MARKET_LOCK: report = market.research(data.get('country', 'us'), data.get('countries'))
                 return self.json({'report': report})

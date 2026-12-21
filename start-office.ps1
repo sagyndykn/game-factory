@@ -10,4 +10,6 @@ if (-not (Test-Path -LiteralPath $profiles)) {
     New-Item -ItemType Directory -Force -Path $env:AGENT_OFFICE_DATA_DIR | Out-Null
     Copy-Item -LiteralPath (Join-Path $root 'office/crew.json') -Destination $profiles
 }
-node $entry --no-open --workspace $root
+$env:GAME_FACTORY_OFFICE_SERVER = (Resolve-Path (Join-Path (Split-Path $entry) '../server/index.mjs')).Path
+$bridge = ([Uri](Resolve-Path (Join-Path $root 'office/register.mjs')).Path).AbsoluteUri
+node --import $bridge $entry --no-open --workspace $root
