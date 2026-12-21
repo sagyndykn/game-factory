@@ -19,6 +19,7 @@ import queue_writer
 import unity_project
 import unity_quality
 import unity_android
+import android_round
 
 DIST = ROOT / 'dashboard' / 'dist'
 GAMES = ROOT / 'games'
@@ -128,6 +129,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json({'build': unity_android.latest(p)})
             except (ValueError, OSError) as exc:
                 return self.json({'error': str(exc)}, 400)
+        if path == '/api/android-round':
+            try:
+                p = project(parse_qs(urlparse(self.path).query).get('id', [''])[0])
+                factory.read_state(p)
+                return self.json({'round': android_round.latest(p)})
+            except (ValueError, OSError) as exc:
+                return self.json({'error': str(exc)}, 400)
         if path == '/api/market':
             try: return self.json({'report': market.latest(), 'countries': market.COUNTRIES})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
@@ -175,6 +183,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(unity_android.start(project(data.get('id'))), 202)
             if path == '/api/android/device':
                 return self.json(unity_android.check_device(project(data.get('id'))), 202)
+            if path == '/api/android/round':
+                return self.json(android_round.start(project(data.get('id'))), 202)
             if path == '/api/queue/preview':
                 preview, _ = queue_writer.prepare(project(data.get('id')), data.get('task'))
                 return self.json(preview)

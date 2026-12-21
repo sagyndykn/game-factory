@@ -78,7 +78,14 @@ def prepare(project, task_id):
     if unity:
         material.append("Для задачи прототипа верните в document только исходный код одного C# файла Unity. "
                         "Создайте игровую петлю и экран через RuntimeInitializeOnLoadMethod без ресурсов и сцен. "
-                        "Не используйте UnityEditor. Ничего не утверждайте о тестах. Версия Unity: "+unity['version'])
+                        "При фактическом начале первой партии вызовите Debug.Log(\"GF_ROUND:START\"), "
+                        "при завершении партии Debug.Log(\"GF_ROUND:FINISH\"), "
+                        "при начале повторной партии Debug.Log(\"GF_ROUND:REPLAY\"). "
+                        "Первой строкой добавьте комментарий // GF_SCENARIO: и JSON с массивом steps: "
+                        "каждое касание имеет x и y от 0 до 1 и expect с одним из START, FINISH, REPLAY "
+                        "или null для промежуточных нажатий. Координаты соответствуют экрану. "
+                        "Не выводите эти события заранее. Не используйте UnityEditor. "
+                        "Ничего не утверждайте о тестах. Версия Unity: "+unity['version'])
     prompt = '\n\n'.join(material)
     previous = task.get('attempt', 0)
     signature = json.dumps([str(project.resolve()),task_id,previous,str(path),limit,prompt,

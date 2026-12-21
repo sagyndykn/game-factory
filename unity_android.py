@@ -47,6 +47,7 @@ public static class FactoryAndroidBuild {
     }
 }
 """
+DEVICE_LOCK = threading.Lock()
 
 
 def connection(card):
@@ -96,6 +97,8 @@ def recover(card):
     with closing(connection(card)) as db, db:
         db.execute("UPDATE builds SET status='failed',message='Сервер остановился во время сборки; запустите новую попытку.' WHERE status='running'")
         db.execute("UPDATE builds SET device_status='failed',device_message='Сервер остановился во время проверки; проверьте устройство.' WHERE device_status='running'")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rounds'").fetchone():
+            db.execute("UPDATE rounds SET status='failed',message='Сервер остановился во время проверки партии.' WHERE status='running'")
 
 
 def start(card):
@@ -106,6 +109,8 @@ def start(card):
         db.execute('BEGIN IMMEDIATE')
         if db.execute("SELECT 1 FROM builds WHERE status='running' OR device_status='running'").fetchone():
             raise ValueError('Сборка или проверка уже выполняется')
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rounds'").fetchone() and db.execute("SELECT 1 FROM rounds WHERE status='running'").fetchone():
+            raise ValueError('Проверка партии ещё выполняется')
         db.execute("INSERT INTO builds(id,prototype,status,package) VALUES(?,?,'running',?)",
                    (build_id,number,package))
 
@@ -170,6 +175,16 @@ def adb_for(card):
 
 
 def check_device(card):
+    if not DEVICE_LOCK.acquire(blocking=False):
+        raise ValueError('Другая проверка на устройстве уже выполняется')
+    try:
+        return _check_device(card)
+    except BaseException:
+        DEVICE_LOCK.release()
+        raise
+
+
+def _check_device(card):
     adb = adb_for(card)
     row = latest(card)
     if not row or row['status'] != 'completed':
@@ -186,6 +201,8 @@ def check_device(card):
         raise ValueError('APK не найден')
     with closing(connection(card)) as db, db:
         db.execute('BEGIN IMMEDIATE')
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rounds'").fetchone() and db.execute("SELECT 1 FROM rounds WHERE status='running'").fetchone():
+            raise ValueError('Проверка партии ещё выполняется')
         cur = db.execute("UPDATE builds SET device_status='running' WHERE id=? AND status='completed' AND (device_status IS NULL OR device_status != 'running')",(row['id'],))
         if not cur.rowcount:
             raise ValueError('Проверка устройства уже выполняется')
@@ -210,7 +227,10 @@ def check_device(card):
             status = 'completed'
         except Exception as exc:
             status, message = 'failed',str(exc)[:1000]
-        with closing(connection(card)) as db, db:
-            db.execute('UPDATE builds SET device_status=?,device_message=? WHERE id=?',(status,message,row['id']))
+        try:
+            with closing(connection(card)) as db, db:
+                db.execute('UPDATE builds SET device_status=?,device_message=? WHERE id=?',(status,message,row['id']))
+        finally:
+            DEVICE_LOCK.release()
     threading.Thread(target=run,daemon=True).start()
     return {'id':row['id']}

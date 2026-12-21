@@ -10,6 +10,7 @@ export default function Queue({project, api, action, busy}) {
   const [version, setVersion] = useState(0);
   const [preview, setPreview] = useState(null);
   const [android, setAndroid] = useState(null);
+  const [round, setRound] = useState(null);
   useEffect(()=>{
     let active = true, timer;
     async function update() {
@@ -18,6 +19,8 @@ export default function Queue({project, api, action, busy}) {
         if(active) {setTasks(data.tasks); setError('');}
         const build = await api('android-build?id='+encodeURIComponent(project));
         if(active) setAndroid(build.build);
+        const roundResult = await api('android-round?id='+encodeURIComponent(project));
+        if(active) setRound(roundResult.round);
       } catch(e) {if(active) setError(e.message);}
       finally {if(active) timer = setTimeout(update, 3000);}
     }
@@ -47,8 +50,10 @@ export default function Queue({project, api, action, busy}) {
       <strong>Android</strong><p>{android?.message||'Соберите APK для проверки на телефоне.'}</p>
       {android?.apk&&<p>APK: games/{project}/{android.apk}</p>}
       {android?.device_message&&<p>{android.device_message}</p>}
+      {round?.build===android?.id&&<p>Партия: {round.status==='running'?'проверяется':round.message}</p>}
       <button className="secondary" disabled={busy||android?.status==='running'||android?.device_status==='running'} onClick={()=>action(async()=>{await api('android/build',{id:project});setVersion(v=>v+1)})}>Собрать APK</button>
       {android?.status==='completed'&&<button className="secondary" disabled={busy||android?.device_status==='running'} onClick={()=>action(async()=>{await api('android/device',{id:project});setVersion(v=>v+1)})}>Проверить запуск на устройстве</button>}
+      {android?.device_status==='completed'&&<button className="secondary" disabled={busy||(round?.build===android?.id&&round?.status==='running')} onClick={()=>action(async()=>{await api('android/round',{id:project});setVersion(v=>v+1)})}>Проверить партию и повтор</button>}
     </div>}
     {current&&['scope','design','monetization','prototype'].includes(selected)&&['ready','failed'].includes(current.status)&&
       <div><button className="secondary" disabled={busy} onClick={()=>action(async()=>{
