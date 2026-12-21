@@ -1,5 +1,6 @@
 """Create and compile a disposable Unity copy for a queued prototype."""
 import os
+import json
 import re
 import shutil
 import subprocess
@@ -42,6 +43,21 @@ def build(card, attempt, source, info, active):
             if item.is_symlink() or getattr(item.stat(follow_symlinks=False), 'st_file_attributes', 0) & 0x400:
                 raise ValueError('Unity-проект содержит ссылку: ' + str(item))
         shutil.copytree(src,destination/name)
+    if info.get('admob_test'):
+        manifest = destination/'Packages'/'manifest.json'
+        settings = json.loads(manifest.read_text(encoding='utf-8-sig'))
+        if (destination/'Assets'/'GoogleMobileAds').exists():
+            raise ValueError('В исходном проекте уже есть ресурсы рекламного SDK; используйте чистый проект')
+        deps = settings.setdefault('dependencies', {})
+        if 'com.google.ads.mobile' in deps and deps['com.google.ads.mobile'] != '11.7.0':
+            raise ValueError('Найдена другая версия рекламного SDK')
+        deps['com.google.ads.mobile'] = '11.7.0'
+        registries = settings.setdefault('scopedRegistries', [])
+        if any('com.google' in r.get('scopes', []) and r.get('url') != 'https://package.openupm.com' for r in registries):
+            raise ValueError('Обнаружен другой реестр com.google')
+        if not any(r.get('url') == 'https://package.openupm.com' and 'com.google' in r.get('scopes', []) for r in registries):
+            registries.append({'name':'OpenUPM', 'url':'https://package.openupm.com', 'scopes':['com.google']})
+        manifest.write_text(json.dumps(settings,ensure_ascii=False,indent=2),encoding='utf8')
     target = destination / 'Assets' / 'GameFactory'
     if target.exists():
         raise ValueError('В проекте уже есть Assets/GameFactory')
@@ -49,6 +65,9 @@ def build(card, attempt, source, info, active):
     (target / SCRIPT).write_text(source,encoding='utf8')
     shutil.copyfile(Path(__file__).resolve().parent/'factory'/'unity'/'FactoryTelemetry.cs',
                     target/'FactoryTelemetry.cs')
+    if info.get('admob_test'):
+        shutil.copyfile(Path(__file__).resolve().parent/'factory'/'unity'/'FactoryRewardedAds.cs',
+                        target/'FactoryRewardedAds.cs')
     log = destination / 'unity-compile.log'
     args = [str(editor(info['version'])), '-batchmode', '-nographics', '-quit',
             '-projectPath', str(destination.resolve()), '-logFile', str(log.resolve())]

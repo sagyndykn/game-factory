@@ -1,4 +1,5 @@
 import React, {useEffect, useState} from 'react';
+import UnitySetup from './UnitySetup.jsx';
 
 const labels = {waiting:'Ожидает', ready:'Готова', running:'В работе', completed:'Завершена', failed:'Требует внимания'};
 
@@ -39,6 +40,7 @@ export default function Queue({project, api, action, busy}) {
       {tasks?'Передать карточку и дизайн':'Создать план'}
     </button></div>
     {error&&<p role="alert">{error}</p>}
+    <UnitySetup key={project} project={project} api={api} action={action} busy={busy}/>
     {tasks&&<><p className="hint">Локальная передача проверит заполненные brief.md и design.md. История попыток сохраняется после перезапуска.</p>
     <div className="plan-list">{tasks.map(t=><div className="plan-row" key={t.id}><div><strong>{t.title}</strong><small>{t.role} · {t.waiting_for.length?'Ожидает '+t.waiting_for.join(', '):t.summary||''}</small>
     {t.status==='running'&&<small>Ожидаемый файл: {t.expected}</small>}{t.inputs.map(i=><small key={i.task}>Вход: {i.result||i.summary}</small>)}{t.result&&<small>Результат: {t.result}</small>}</div><span>{labels[t.status]} {t.attempt?'· '+t.attempt:''}</span></div>)}</div>

@@ -83,15 +83,22 @@ def prepare(project, task_id):
                         "при начале повторной партии Debug.Log(\"GF_ROUND:REPLAY\"). "
                         "При этих же действиях вызывайте FactoryTelemetry.Mark с именами "
                         "round_start, round_finish, round_replay соответственно. "
-                        "Добавьте необязательную кнопку тестовой награды без рекламного SDK; "
-                        "вызывайте FactoryTelemetry.Mark с reward_offered при показе предложения, "
-                        "reward_accepted при добровольном согласии и reward_granted при выдаче тестовой награды. "
-                        "Бесплатный повтор обязателен. Награда тестовая и дохода не приносит. "
+                        "Бесплатный повтор обязателен. "
                         "Первой строкой добавьте комментарий // GF_SCENARIO: и JSON с массивом steps: "
                         "каждое касание имеет x и y от 0 до 1 и expect с одним из START, FINISH, REPLAY "
                         "или null для промежуточных нажатий. Координаты соответствуют экрану. "
                         "Не выводите эти события заранее. Не используйте UnityEditor. "
                         "Ничего не утверждайте о тестах. Версия Unity: "+unity['version'])
+        if unity.get('admob_test'):
+            material.append("Используйте FactoryRewardedAds для добровольной тестовой рекламы: "
+                            "создайте экземпляр, вызовите Initialize(), предлагайте награду только после Ready "
+                            "и вызывайте Show с наградой в колбэке. Если реклама недоступна, сохраните бесплатный повтор. "
+                            "Если PrivacyOptionsRequired истинно, покажите кнопку настроек приватности, вызывающую ShowPrivacyOptions(). "
+                            "Вызовите FactoryTelemetry.Mark(\"reward_offered\") при показе предложения. "
+                            "Не имитируйте рекламную награду и не выдавайте её без колбэка.")
+        else:
+            material.append("Добавьте необязательную кнопку тестовой награды без рекламного SDK. "
+                            "Отмечайте события reward_offered, reward_accepted, reward_granted через FactoryTelemetry.Mark.")
     prompt = '\n\n'.join(material)
     previous = task.get('attempt', 0)
     signature = json.dumps([str(project.resolve()),task_id,previous,str(path),limit,prompt,

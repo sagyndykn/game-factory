@@ -9,7 +9,8 @@ from datetime import datetime
 import unity_android
 import factory
 
-NAMES = {'round_start','round_finish','round_replay','reward_offered','reward_accepted','reward_granted'}
+NAMES = {'round_start','round_finish','round_replay','reward_offered','reward_accepted','reward_granted',
+         'ad_impression','ad_paid_test'}
 
 
 def summarize(raw):

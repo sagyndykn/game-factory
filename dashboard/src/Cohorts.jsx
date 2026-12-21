@@ -45,6 +45,7 @@ export default function Cohorts({project, api, action, busy}) {
       {events&&<p>Сборка {events.build} · сеансов: {events.sessions}<br/>
         Сеансов с началом: {events.events.round_start}, с завершением: {events.events.round_finish}, с повтором: {events.events.round_replay}<br/>
         Тестовая награда предложена: {events.events.reward_offered}, выбрана: {events.events.reward_accepted}, выдана: {events.events.reward_granted}<br/>
+        Сеансов с тестовым показом: {events.events.ad_impression ?? 'нет данных'}, с событием оценки тестовой рекламы: {events.events.ad_paid_test ?? 'нет данных'}<br/>
         Доход: нет данных</p>}
     </div>
     {cohort&&<div className="idea-detail"><strong>{cohort.data.country} · {cohort.data.build} · {cohort.data.channel} · {cohort.data.cohort_date} · {cohort.data.observation_days} дней</strong>

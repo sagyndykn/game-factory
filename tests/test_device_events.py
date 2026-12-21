@@ -32,6 +32,9 @@ class DeviceEventsTest(unittest.TestCase):
         self.assertEqual(report['records'],3)
         self.assertEqual(report['events']['reward_accepted'],1)
         self.assertIsNone(report['revenue'])
+        ad = device_events.summarize((json.dumps(row(session,4,'ad_impression'))+'\n'+json.dumps(row(session,5,'ad_paid_test'))).encode())
+        self.assertEqual(ad['events']['ad_impression'],1)
+        self.assertIsNone(ad['revenue'])
 
     def test_invalid_and_conflicting_records_fail(self):
         bad = row('a'*32,1,'round_start')

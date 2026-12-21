@@ -27,6 +27,20 @@ public static class FactoryAndroidBuild {
     public static void Build() {
         var args = Environment.GetCommandLineArgs();
         string Arg(string key) { var i = Array.IndexOf(args, key); if (i < 0 || i + 1 >= args.Length) throw new Exception("Missing " + key); return args[i + 1]; }
+        if (File.Exists("Assets/GameFactory/FactoryRewardedAds.cs")) {
+            var type = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("GoogleMobileAds.Editor.GoogleMobileAdsSettings")).FirstOrDefault(t => t != null);
+            if (type == null) throw new Exception("Google Mobile Ads settings unavailable");
+            var method = type.GetMethod("LoadInstance", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            if (method == null) throw new Exception("Google Mobile Ads settings method unavailable");
+            var instance = method.Invoke(null, null) as UnityEngine.Object;
+            var serialized = new SerializedObject(instance);
+            var field = serialized.FindProperty("adMobAndroidAppId");
+            if (field == null) throw new Exception("Google Mobile Ads Android App ID setting unavailable");
+            field.stringValue = "ca-app-pub-3940256099942544~3347511713";
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(instance);
+            AssetDatabase.SaveAssets();
+        }
         var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
         if (scenes.Length == 0) {
             Directory.CreateDirectory("Assets/GameFactory");

@@ -186,6 +186,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json({'tasks': pipeline.describe(pipeline.create(p))})
             if path == '/api/queue/local':
                 return self.json({'tasks': pipeline.run_local(project(data.get('id')))})
+            if path == '/api/unity-project':
+                p = project(data.get('id'))
+                factory.read_state(p)
+                return self.json(unity_project.configure(p, data.get('path'), data.get('admob_test')))
             if path == '/api/queue/test-unity':
                 attempt = data.get('attempt', 0)
                 if type(attempt) is not int or attempt < 0:

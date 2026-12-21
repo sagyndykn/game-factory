@@ -12,7 +12,8 @@ public static class FactoryTelemetry
     {
         if (!Debug.isDebugBuild) return;
         if (name != "round_start" && name != "round_finish" && name != "round_replay" &&
-            name != "reward_offered" && name != "reward_accepted" && name != "reward_granted") return;
+            name != "reward_offered" && name != "reward_accepted" && name != "reward_granted" &&
+            name != "ad_impression" && name != "ad_paid_test") return;
         try
         {
             var record = "{\"session\":\"" + Session + "\",\"sequence\":" +
