@@ -17,7 +17,16 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'market-data'
 GAMES = ROOT / 'games'
 CHARTS = {'free': ('topfreeapplications', 'Бесплатные игры'), 'grossing': ('topgrossingapplications', 'Самые кассовые игры')}
-COUNTRIES = {'us': 'США', 'gb': 'Великобритания', 'ca': 'Канада'}
+COUNTRIES = {
+    'kz': 'Казахстан', 'uz': 'Узбекистан', 'kg': 'Кыргызстан', 'tj': 'Таджикистан',
+    'tm': 'Туркменистан', 'ru': 'Россия', 'by': 'Беларусь', 'am': 'Армения',
+    'az': 'Азербайджан', 'md': 'Молдова', 'ua': 'Украина', 'ge': 'Грузия',
+    'us': 'США', 'ca': 'Канада', 'mx': 'Мексика', 'br': 'Бразилия', 'ar': 'Аргентина',
+    'gb': 'Великобритания', 'de': 'Германия', 'fr': 'Франция', 'es': 'Испания',
+    'it': 'Италия', 'pl': 'Польша', 'tr': 'Турция', 'sa': 'Саудовская Аравия',
+    'ae': 'ОАЭ', 'eg': 'Египет', 'za': 'ЮАР', 'in': 'Индия', 'id': 'Индонезия',
+    'jp': 'Япония', 'kr': 'Южная Корея', 'cn': 'Китай', 'au': 'Австралия',
+}
 LIMIT = 50
 RULES = {
     'blocks': (r'\b(blocks?|block puzzle|brick puzzle)\b', 'блоки и фигуры'),
@@ -34,6 +43,14 @@ DESCRIPTION_RULES = {
     'matching': r'\b(?:match[- ]?3|match three|matching tiles|match (?:the )?tiles|matching puzzle)\b',
     'runner': r'\b(?:endless run|runner|endless running|running game|run and collect)\b',
     'puzzle': r'\b(?:puzzle|puzzles)\b',
+}
+LOCAL_RULES = {
+    'blocks': r'\b(?:блоки|блоков|блоками|блоктарды орналастыр)\b',
+    'sorting': r'\b(?:сортировка|сортируй|сортировать|заттарды сұрыпта)\b',
+    'merge': r'\b(?:объединяй предметы|объединение предметов|слияние предметов|заттарды біріктір)\b',
+    'matching': r'\b(?:три в ряд|три-в-ряд|найди пару|үш қатарынан)\b',
+    'runner': r'\b(?:раннер|бесконечный бег)\b',
+    'puzzle': r'\b(?:головоломка|головоломки|басқатырғыш)\b',
 }
 CONCEPTS = {
     'blocks': ('Каскад мастерской', 'Размещайте фигуры, очищайте ряды и создавайте цепные реакции падающими деталями.', 'Игрок строит рекорд без таймера; материалы после очистки украшают небольшую мастерскую.'),
@@ -54,6 +71,7 @@ SPECS = {
 LIMITATIONS = ['Рейтинги разных стран относятся к одному магазину и не являются независимыми источниками.',
                'Один срез рейтингов App Store отражает позиции в выбранной стране, а не изменение во времени.',
                'Данные iOS не равны спросу, установкам, удержанию или выручке в Google Play.',
+               'Словарь английских, русских и отдельных казахских слов ограничен и может пропускать локализованные игры.',
                'Ключевые слова в описаниях приблизительно определяют механику; идеи и монетизация — гипотезы, не прогноз успеха.']
 
 
@@ -69,8 +87,8 @@ def classify(name, summary):
     """Record the short matching expression, not a claim about the game's mechanics."""
     found = {}
     for tag, (title_pattern, _) in RULES.items():
-        title_hit = re.search(title_pattern, name, re.IGNORECASE)
-        description_hit = re.search(DESCRIPTION_RULES[tag], summary, re.IGNORECASE)
+        title_hit = re.search(title_pattern, name, re.IGNORECASE) or re.search(LOCAL_RULES[tag], name, re.IGNORECASE)
+        description_hit = re.search(DESCRIPTION_RULES[tag], summary, re.IGNORECASE) or re.search(LOCAL_RULES[tag], summary, re.IGNORECASE)
         hit = title_hit or description_hit
         if hit:
             found[tag] = {'field': 'title' if title_hit else 'description', 'term': clean(hit.group(0), 40)}
@@ -139,7 +157,7 @@ def ideas_from(sources):
         def evidence_order(e):
             return (not e.get('signal') or e['signal'].get('field') != 'title', e['rank'])
         evidence, chosen = [], set()
-        for country in sampled:
+        for country in sorted(sampled, key=lambda code: code != 'kz'):
             for entry in sorted(observations[country], key=evidence_order):
                 identity = game_key(entry['url'])
                 if identity not in chosen:
@@ -170,7 +188,8 @@ def ideas_from(sources):
                                {'role': 'Владелец', 'task': 'Рассмотреть расходы, права на материалы, приватность и отдельно принять решение о публикации.'},
                            ]})
     # Broad puzzle mentions are a fallback; specific interaction patterns are more useful.
-    candidates.sort(key=lambda x: (x['id'] == 'puzzle', -x['matches'], list(RULES).index(x['id'])))
+    has_kz = 'kz' in sampled
+    candidates.sort(key=lambda x: (x['id'] == 'puzzle', -(next((c['matches'] for c in x['by_country'] if c['code'] == 'kz'), 0) if has_kz else 0), -x['matches'], list(RULES).index(x['id'])))
     return candidates[:3]
 
 
@@ -222,7 +241,7 @@ def research(country='us', countries=None):
     if (not isinstance(countries, list) or not 1 <= len(countries) <= len(COUNTRIES)
             or any(not isinstance(item, str) or item not in COUNTRIES for item in countries)
             or len(set(countries)) != len(countries)):
-        raise ValueError('Выберите от одной до трёх поддерживаемых стран без повторов')
+        raise ValueError(f'Выберите от одной до {len(COUNTRIES)} поддерживаемых стран без повторов')
     country = countries[0]
     sources, errors = [], []
     with ThreadPoolExecutor(max_workers=min(4, len(countries) * len(CHARTS))) as pool:
@@ -241,7 +260,7 @@ def research(country='us', countries=None):
     report = {'version': 1, 'id': secrets.token_hex(6), 'country': country, 'countries': countries,
               'country_name': ', '.join(COUNTRIES[region] for region in countries),
               'created_at': now(), 'sources': sources, 'errors': errors, 'limitations': LIMITATIONS,
-              'method': 'Поиск заданных слов и фраз в названиях и описаниях; повторяющиеся игры считаются один раз в каждой стране. Выбор из заранее подготовленных концепций, не прогноз популярности.',
+              'method': 'Поиск слов и фраз на английском, русском и отдельных фраз на казахском в названиях и описаниях; повторяющиеся игры считаются один раз в каждой стране. Общие головоломки идут последними; остальные идеи при доступных данных Казахстана сортируются по совпадениям в Казахстане, затем по общему числу уникальных игр. Это не прогноз популярности.',
               'ideas': candidates, 'approvals': {}}
     report['comparison'] = compare_history(country, sources, datetime.fromisoformat(report['created_at']), countries)
     write_json(DATA / 'latest.json', report)

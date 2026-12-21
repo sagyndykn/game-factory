@@ -102,7 +102,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json({'tasks': pipeline.describe(pipeline.load(p))})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
         if path == '/api/market':
-            try: return self.json({'report': market.latest()})
+            try: return self.json({'report': market.latest(), 'countries': market.COUNTRIES})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
         if path == '/api/jobs':
             with LOCK:

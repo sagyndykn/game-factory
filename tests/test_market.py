@@ -87,6 +87,8 @@ class MarketTest(unittest.TestCase):
         self.assertEqual(market.classify('Colour Garden', 'Drag blocks to complete the board')['blocks']['field'], 'description')
         self.assertNotIn('blocks', market.classify('Board Journey', 'Your rivals can block your path'))
         self.assertEqual(market.classify('Tidy Room', '')['sorting']['term'], 'Tidy')
+        self.assertEqual(market.classify('Блоки', '')['blocks']['field'], 'title')
+        self.assertEqual(market.classify('Ойын', 'Блоктарды орналастыр')['blocks']['field'], 'description')
 
     def test_multi_country_samples_and_deduplicates_apps(self):
         def regional(country, name):
@@ -118,6 +120,25 @@ class MarketTest(unittest.TestCase):
         self.assertEqual(len(report['errors']), 2)
         self.assertEqual({e['country'] for e in report['errors']}, {'gb'})
         self.assertEqual([c['code'] for c in report['ideas'][0]['by_country']], ['us'])
+
+    def test_kazakhstan_signal_takes_priority_and_has_evidence(self):
+        def item(n, tag):
+            return {'name': tag, 'url': f'https://apps.apple.com/us/app/x/id{n}', 'rank': n, 'tags': [tag]}
+        sources = [
+            {'country': 'us', 'title': 'free', 'games': [item(1, 'merge'), item(2, 'merge'), item(3, 'blocks')]},
+            {'country': 'kz', 'country_name': 'Казахстан', 'title': 'free', 'games': [item(4, 'blocks')]},
+        ]
+        ideas = market.ideas_from(sources)
+        self.assertEqual(ideas[0]['id'], 'blocks')
+        self.assertEqual(ideas[0]['evidence'][0]['country'], 'kz')
+        self.assertEqual(ideas[1]['id'], 'merge')
+        self.assertEqual(market.ideas_from(sources[:1])[0]['id'], 'merge')
+
+    def test_full_catalog_is_accepted(self):
+        with patch.object(market, 'get_chart', side_effect=chart):
+            report = market.research(countries=list(market.COUNTRIES))
+        self.assertEqual(len(report['sources']), 2 * len(market.COUNTRIES))
+        self.assertEqual(report['countries'][0], 'kz')
 
     def test_history_does_not_compare_different_country_sets(self):
         source = {**chart('us', 'free'), 'country': 'us'}
