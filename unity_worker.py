@@ -10,6 +10,37 @@ import unity_project
 
 SCRIPT = 'FactoryGame.cs'
 
+def files_from_response(source):
+    if not isinstance(source, str) or len(source.encode('utf8')) > 30000:
+        raise ValueError('Игровые файлы превышают лимит')
+    if source.lstrip().startswith('{'):
+        try:
+            payload = json.loads(source)
+        except json.JSONDecodeError as exc:
+            raise ValueError('Неверный формат игровых файлов') from exc
+        if not isinstance(payload, dict) or set(payload) != {'files'} or not isinstance(payload['files'], list):
+            raise ValueError('Ожидается список игровых файлов')
+        entries = payload['files']
+    else:
+        entries = [{'path':SCRIPT, 'content':source}]
+    if not 1 <= len(entries) <= 8:
+        raise ValueError('Допускается от одного до восьми файлов')
+    files = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != {'path','content'}:
+            raise ValueError('Неверное описание файла')
+        name,content = entry['path'],entry['content']
+        if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}\.cs',name):
+            raise ValueError('Допускаются только имена C# файлов без каталогов')
+        if name.lower() in {'factorytelemetry.cs','factoryrewardedads.cs'} or name.lower() in {x.lower() for x in files}:
+            raise ValueError('Имя файла зарезервировано или повторяется')
+        if not isinstance(content,str) or not content.strip() or re.search(r'\bUnityEditor\b',content):
+            raise ValueError('Некорректный игровой файл')
+        files[name] = content
+    if SCRIPT not in files or 'RuntimeInitializeOnLoadMethod' not in files[SCRIPT]:
+        raise ValueError('FactoryGame.cs должен запускаться при старте сцены')
+    return files
+
 
 def editor(version):
     base = Path(os.environ.get('UNITY_HUB_EDITORS', r'C:\Program Files\Unity\Hub\Editor'))
@@ -26,12 +57,7 @@ def prepare(card):
 
 
 def build(card, attempt, source, info, active):
-    if not source.strip() or len(source.encode('utf-8')) > 30000:
-        raise ValueError('Некорректный игровой файл')
-    if 'RuntimeInitializeOnLoadMethod' not in source:
-        raise ValueError('Игровой файл должен запускаться при старте сцены')
-    if re.search(r'\bUnityEditor\b', source):
-        raise ValueError('Игровой файл не должен содержать код редактора')
+    files = files_from_response(source)
     root = Path(info['path'])
     destination = card / 'unity-attempts' / str(attempt)
     if destination.exists():
@@ -62,7 +88,8 @@ def build(card, attempt, source, info, active):
     if target.exists():
         raise ValueError('В проекте уже есть Assets/GameFactory')
     target.mkdir()
-    (target / SCRIPT).write_text(source,encoding='utf8')
+    for name, content in files.items():
+        (target / name).write_text(content,encoding='utf8')
     shutil.copyfile(Path(__file__).resolve().parent/'factory'/'unity'/'FactoryTelemetry.cs',
                     target/'FactoryTelemetry.cs')
     if info.get('admob_test'):

@@ -141,3 +141,38 @@ target.write_text(json.dumps(dict(status='ready',document=data.decode('utf8'))),
             self.until('prototype','failed')
             quality = next(t for t in pipeline.describe(pipeline.load(self.project)) if t['id']=='quality')
             self.assertEqual(quality['status'],'waiting')
+    def test_repair_after_failed_quality_requires_new_consent(self):
+        pipeline.complete(self.project,'scope','brief done')
+        pipeline.complete(self.project,'design','design done')
+        pipeline.claim(self.project,'prototype')
+        (self.project/'prototype.md').write_text('first prototype',encoding='utf8')
+        pipeline.finish(self.project,'prototype',1,'first build')
+        folder=self.project/'unity-attempts'/'1'/'Assets'/'GameFactory'
+        folder.mkdir(parents=True)
+        (folder/'FactoryGame.cs').write_text('RuntimeInitializeOnLoadMethod old',encoding='utf8')
+        pipeline.claim(self.project,'quality')
+        pipeline.finish(self.project,'quality',1,'Board expected 2; got 1',failure=True)
+        info={'path':str(self.project.parent/'unity'),'version':'6000.6.11f1','manifest_sha256':'x'}
+        result=self.project.parent/'copy'; result.mkdir()
+        generated=json.dumps({'files':[{'path':'FactoryGame.cs','content':'RuntimeInitializeOnLoadMethod fixed'},
+                                       {'path':'Board.cs','content':'class Board {}'}]})
+        with patch.object(queue_writer.unity_worker,'prepare',return_value=info), \
+             patch.object(queue_writer.unity_worker,'build',return_value=(result,result/'log')) as build, \
+             patch.object(queue_writer,'invoke',return_value=generated) as invoke:
+            status,preview=self.send('preview',task='prototype')
+            self.assertEqual(status,200)
+            self.assertIn('Board expected 2',preview['prompt'])
+            self.assertIn('RuntimeInitializeOnLoadMethod old',preview['prompt'])
+            self.assertEqual(self.send('execute',task='prototype',ticket=preview['ticket'])[0],400)
+            invoke.assert_not_called()
+            self.assertEqual(self.send('execute',task='prototype',ticket=preview['ticket'],approved=True)[0],202)
+            updated=self.until('prototype','completed')
+            self.assertEqual(updated['attempt'],2)
+            quality=next(t for t in pipeline.describe(pipeline.load(self.project)) if t['id']=='quality')
+            self.assertEqual(quality['status'],'ready')
+            self.assertEqual(quality['inputs'][0]['result'],'handoffs/prototype-2.md')
+            assignment=pipeline.claim(self.project,'quality',quality['attempt'])
+            self.assertEqual(assignment['attempt'],2)
+            self.assertEqual(assignment['inputs'][0]['result'],'handoffs/prototype-2.md')
+            self.assertEqual(self.send('execute',task='prototype',ticket=preview['ticket'],approved=True)[0],400)
+            build.assert_called_once()

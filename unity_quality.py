@@ -65,7 +65,14 @@ def start(card, previous):
                         if proc.poll() is None:
                             proc.kill()
                     if proc.returncode:
-                        raise ValueError(f'{mode}: Unity вернул {proc.returncode}; журнал {log}')
+                        detail = ''
+                        if output.is_file() and output.stat().st_size <= 1000000:
+                            try:
+                                tree = ET.parse(output)
+                                detail = '; '.join((node.text or '') for node in tree.findall('.//failure/message')[:3])[:1000]
+                            except (ET.ParseError, OSError):
+                                pass
+                        raise ValueError(f'{mode}: Unity вернул {proc.returncode}; {detail}; отчёт {output}; журнал {log}')
                 if not output.is_file():
                     raise ValueError(f'{mode}: Unity не создал отчёт; журнал {log}')
                 root = ET.parse(output).getroot()

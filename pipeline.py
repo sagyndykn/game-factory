@@ -65,7 +65,7 @@ def describe(data):
     result = []
     for task in data['tasks']:
         waiting = [dep for dep in task['depends_on'] if dep not in done]
-        status = task.get('run_status') or ('completed' if task['evidence'] else 'waiting' if waiting else 'ready')
+        status = 'waiting' if waiting else task.get('run_status') or ('completed' if task['evidence'] else 'ready')
         result.append({**task, 'status': status, 'waiting_for': waiting})
     return result
 
@@ -90,6 +90,8 @@ def transaction(project):
         db.execute("""CREATE TABLE IF NOT EXISTS runs(
             task TEXT, attempt INTEGER, status TEXT, started TEXT, ended TEXT,
             summary TEXT, result TEXT, PRIMARY KEY(task, attempt))""")
+        if 'depends_on_attempt' not in {r['name'] for r in db.execute('PRAGMA table_info(runs)')}:
+            db.execute('ALTER TABLE runs ADD COLUMN depends_on_attempt INTEGER')
         stored = db.execute('SELECT definition FROM plan WHERE id=1').fetchone()
         if stored:
             seed = json.loads(stored['definition'])
@@ -98,7 +100,7 @@ def transaction(project):
             db.execute('INSERT INTO plan VALUES (1, ?)', (json.dumps(seed, ensure_ascii=False),))
             for t in seed['tasks']:
                 if t['evidence']:
-                    db.execute("INSERT OR IGNORE INTO runs VALUES (?,0,'completed',?,?,?,NULL)",
+                    db.execute("INSERT OR IGNORE INTO runs(task,attempt,status,started,ended,summary,result) VALUES (?,0,'completed',?,?,?,NULL)",
                                (t['id'], t.get('completed_at'), t.get('completed_at'), t['evidence']))
         yield db, seed
 
@@ -111,6 +113,11 @@ def snapshot(db, seed):
             t.update(attempt=row['attempt'], run_status=row['status'], started_at=row['started'],
                      completed_at=row['ended'], summary=row['summary'], result=row['result'])
             t['evidence'] = row['summary'] if row['status'] == 'completed' else None
+            if t['id'] == 'quality' and 'prototype' in rows:
+                current = rows['prototype']['attempt']
+                checked = row['depends_on_attempt']
+                if (checked is not None and checked != current) or (checked is None and current > 1):
+                    t.update(run_status=None, evidence=None, summary=None, result=None, completed_at=None)
     for t in seed['tasks']:
         t['expected'] = FILES.get(t['id'])
         t['inputs'] = [dict(task=d, result=rows[d]['result'], summary=rows[d]['summary'])
@@ -133,11 +140,18 @@ def select_task(db, seed, task_id):
 def claim(project, task_id, previous=0):
     with transaction(project) as (db, seed):
         task = select_task(db, seed, task_id)
-        if task['status'] not in ('ready', 'failed') or previous != task.get('attempt', 0):
+        can_repair = task_id == 'prototype' and task['status'] == 'completed' and any(
+            item['id'] == 'quality' and item['status'] == 'failed'
+            for item in describe(snapshot(db, seed)))
+        if (task['status'] not in ('ready', 'failed') and not can_repair) or previous != task.get('attempt', 0):
             raise ValueError('Задача уже занята или версия очереди изменилась')
         attempt = previous + 1
-        db.execute("INSERT INTO runs VALUES (?,?,'running',?,NULL,NULL,NULL)",
-                   (task_id, attempt, stamp()))
+        dependency = None
+        if task_id == 'quality':
+            row = db.execute("SELECT MAX(attempt) AS n FROM runs WHERE task='prototype' AND status='completed'").fetchone()
+            dependency = row['n']
+        db.execute("INSERT INTO runs(task,attempt,status,started,depends_on_attempt) VALUES (?,?,'running',?,?)",
+                   (task_id, attempt, stamp(), dependency))
         return dict(task=task_id, role=task['role'], attempt=attempt, inputs=task['inputs'],
                     expected=FILES[task_id])
 
@@ -196,7 +210,11 @@ def complete(project, task_id, evidence):
         if task['status'] != 'ready':
             raise ValueError('Задача недоступна')
         now = stamp()
-        db.execute("INSERT INTO runs VALUES (?,1,'completed',?,?,?,NULL)", (task_id, now, now, evidence))
+        dependency = None
+        if task_id == 'quality':
+            dependency = db.execute("SELECT MAX(attempt) AS n FROM runs WHERE task='prototype' AND status='completed'").fetchone()['n']
+        db.execute("INSERT INTO runs(task,attempt,status,started,ended,summary,depends_on_attempt) VALUES (?,?,'completed',?,?,?,?)",
+                   (task_id, task.get('attempt', 0) + 1, now, now, evidence, dependency))
     return describe(load(project))
 
 
