@@ -90,7 +90,15 @@ def prepare(project, task_id):
                         "Добавьте в тот же JSON поле scene: объект с background в формате #RRGGBB и массивом objects. "
                         "Каждый объект: name (латинские буквы, цифры и подчёркивание), x, y, scale и color в формате #RRGGBB. "
                         "До 16 объектов, координаты от -20 до 20, scale от 0.1 до 10. "
-                        "Фабрика создаст сцену с камерой и квадратными спрайтами указанных цветов. "
+                        "В scene добавьте assets с массивами sprites, animations, sounds (каждый до 8). "
+                        "sprites: name, shape (square/circle/diamond/star), color (#RRGGBB). "
+                        "Объект может содержать sprite с именем спрайта; цвет объекта умножается на цвет спрайта. "
+                        "animations: name, target (имя объекта сцены), preset (pulse или bounce). "
+                        "sounds: name, frequency (150–1600 Гц), duration (0.05–1 секунды). "
+                        "Имена ресурсов — латинские буквы, цифры и подчёркивание; первое — буква. "
+                        "Звуки доступны через Resources.Load<AudioClip>(\"FactoryGenerated/имя\"). "
+                        "В коде воспроизводите подходящий звук при игровом событии через AudioSource; не запускайте его бесконечно. "
+                        "Фабрика создаст сцену, спрайты, анимации и звуки по описанию. "
                         "Не создавайте FactoryTelemetry.cs или FactoryRewardedAds.cs. "
                         "Создайте игровую петлю и экран через RuntimeInitializeOnLoadMethod без ресурсов и сцен. "
                         "При фактическом начале первой партии вызовите Debug.Log(\"GF_ROUND:START\"), "
@@ -218,11 +226,15 @@ def start(project, task_id, data):
                 files, scene = unity_worker.parse_response(content)
                 if info['unity'].get('generated') and scene is None:
                     raise ValueError('Для нового проекта требуется описание игровой сцены')
+                if info['unity'].get('generated') and (not scene.get('assets') or
+                        any(not scene['assets'][key] for key in ('sprites','animations','sounds'))):
+                    raise ValueError('Для нового проекта нужны описания спрайта, анимации и звука')
                 directory, log = unity_worker.build(project, attempt, content, info['unity'], active)
                 content = (f'# Прототип\n\n- Проект: {directory.resolve()}\n'
                            f"- Unity: {info['unity']['version']}\n"
                            f"- Файлы: {', '.join('Assets/GameFactory/'+name for name in files)}\n"
                            + ('- Сцена: Assets/Scenes/FactoryGenerated.unity; ресурс: Assets/Resources/FactoryGeneratedSquare.png\n' if scene else '')
+                           + ('- Ресурсы: Assets/Resources/FactoryGenerated/ (спрайты, анимации и звуки по описанию)\n' if scene and scene.get('assets') else '')
                            + f'- Компиляция: успешно. Журнал: {log.resolve()}\n'
                            '- Проверка игры и устройства: ожидает тестировщика.\n')
             if original and content.strip() == original.decode('utf-8-sig').strip():
