@@ -141,7 +141,13 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/api/cohorts':
             try:
                 p = project(parse_qs(urlparse(self.path).query).get('id', [''])[0])
-                return self.json({'cohort': cohorts.latest(p)})
+                return self.json({'cohort': cohorts.latest(p), 'history': cohorts.history(p)})
+            except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
+        if path == '/api/cohorts/compare':
+            try:
+                params = parse_qs(urlparse(self.path).query)
+                p = project(params.get('id', [''])[0])
+                return self.json({'comparison':cohorts.compare(p,int(params.get('base',[''])[0]),int(params.get('variant',[''])[0]))})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
         if path == '/api/device-events':
             try:

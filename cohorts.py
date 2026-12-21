@@ -90,3 +90,44 @@ def latest(project):
     if not row: return None
     data = json.loads(row['data'])
     return {'id':row['id'],'created_at':row['created_at'],'data':data,'metrics':summarize(data)}
+
+
+def history(project):
+    factory.read_state(project)
+    with closing(connection(project)) as db:
+        rows = db.execute('SELECT * FROM cohorts ORDER BY id DESC LIMIT 100').fetchall()
+    return [{'id':row['id'], 'created_at':row['created_at'], 'data':json.loads(row['data'])} for row in rows]
+
+
+def compare(project, baseline_id, variant_id):
+    if type(baseline_id) is not int or type(variant_id) is not int or baseline_id == variant_id:
+        raise ValueError('Выберите две разные записи')
+    factory.read_state(project)
+    with closing(connection(project)) as db:
+        rows = db.execute('SELECT id,data FROM cohorts WHERE id IN (?,?)', (baseline_id,variant_id)).fetchall()
+    by_id = {row['id']:json.loads(row['data']) for row in rows}
+    if len(by_id) != 2:
+        raise ValueError('Запись когорты не найдена')
+    base, variant = by_id[baseline_id], by_id[variant_id]
+    for key in ('country','channel','currency','observation_days'):
+        if base[key] != variant[key]:
+            raise ValueError('Для сравнения должны совпадать страна, канал, валюта и период наблюдения')
+    def difference(key, denominator):
+        def ratio(data):
+            value, total = data[key], data[denominator]
+            return value / total * 100 if value is not None and total else None
+        a,b = ratio(base),ratio(variant)
+        return round(b-a,1) if a is not None and b is not None else None
+    def per_player(data):
+        if data['net_revenue'] is None or not data['started']: return None
+        return data['net_revenue']/data['started']
+    a,b = per_player(base),per_player(variant)
+    def margin_per_player(data):
+        if not data['started'] or any(data[key] is None for key in MONEY): return None
+        return (data['net_revenue']-data['acquisition_cost']-data['other_cost'])/data['started']
+    a_margin,b_margin = margin_per_player(base),margin_per_player(variant)
+    return {'baseline':base,'variant':variant,
+            'completion_pp':difference('finished','started'), 'replay_pp':difference('replayed','started'),
+            'd1_pp':difference('d1_returned','d1_eligible'),
+            'revenue_per_player_delta':round(b-a,2) if a is not None and b is not None else None,
+            'margin_per_player_delta':round(b_margin-a_margin,2) if a_margin is not None and b_margin is not None else None}
