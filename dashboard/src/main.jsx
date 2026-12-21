@@ -6,10 +6,17 @@ import Ideas from './Ideas.jsx';
 
 const stageNames = ['Идея','Дизайн','Прототип','Проверка','Игровой тест','Решение'];
 const stageDesc = ['Определите идею и аудиторию','Опишите механику и игровой цикл','Создайте первую версию игры','Проверьте качество и сборку','Покажите игру реальным игрокам','Выберите дальнейший путь'];
-let token = '';
+const connectionError = 'Нет связи с локальной панелью. Запустите python dashboard/server.py из папки Game Factory и обновите страницу.';
 async function api(path, data) {
-  const options = data === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json','X-Factory-Token':token},body:JSON.stringify(data)};
-  const res = await fetch('/api/' + path, options); const json = await res.json();
+  let options;
+  if(data !== undefined) {
+    const session = await api('session');
+    options = {method:'POST',headers:{'Content-Type':'application/json','X-Factory-Token':session.token},body:JSON.stringify(data)};
+  }
+  let res;
+  try { res = await fetch('/api/' + path, options); }
+  catch { throw new Error(connectionError); }
+  const json = await res.json();
   if(!res.ok) throw new Error(json.error || 'Ошибка запроса'); return json;
 }
 function App(){
@@ -21,7 +28,7 @@ function App(){
   const [unityExe,setUnityExe]=useState(''), [unityProject,setUnityProject]=useState('');
   const project=projects.find(p=>p.id===selected), running=jobs.find(j=>j.status==='running');
   async function refresh(){try {const [p,j]=await Promise.all([api('projects'),api('jobs')]);setConnected(true);setProjects(p.projects);setJobs(j.jobs);setSelected(s=>p.projects.some(x=>x.id===s)?s:(p.projects[0]?.id||''));} catch(e){setConnected(false);setMessage(e.message)}}
-  useEffect(()=>{api('session').then(s=>{token=s.token;refresh()}).catch(e=>setMessage(e.message)); const timer=setInterval(refresh,3000);return()=>clearInterval(timer)},[]);
+  useEffect(()=>{refresh(); const timer=setInterval(refresh,3000);return()=>clearInterval(timer)},[]);
   useEffect(()=>{setText(project?.content||'');setTask(project?.prompt||'')},[selected,project?.stage]);
   useEffect(()=>{setPlan(null);setPlanTask('');setPlanEvidence('');if(selected) api('plan?id='+encodeURIComponent(selected)).then(r=>setPlan(r.tasks)).catch(e=>setMessage(e.message))},[selected]);
   async function action(fn){try{setBusy(true);setMessage('');await fn();await refresh()}catch(e){setMessage(e.message)}finally{setBusy(false)}}
