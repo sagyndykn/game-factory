@@ -142,7 +142,7 @@ def claim(project, task_id, previous=0):
                     expected=FILES[task_id])
 
 
-def finish(project, task_id, attempt, summary, *, failure=False):
+def finish(project, task_id, attempt, summary, *, failure=False, generated=None, original=None):
     if not isinstance(summary, str) or not summary.strip():
         raise ValueError('Укажите краткий результат')
     with transaction(project) as (db, seed):
@@ -153,9 +153,14 @@ def finish(project, task_id, attempt, summary, *, failure=False):
         if not failure:
             name = FILES[task_id]
             source = project / name
-            if source.resolve().parent != project.resolve() or not source.is_file():
+            if source.resolve() != project.resolve() / name or (generated is None and not source.is_file()):
                 raise ValueError(f'Отсутствует файл результата {name}')
-            content = source.read_text(encoding='utf-8')
+            if generated is None:
+                content = source.read_text(encoding='utf-8')
+            else:
+                if (source.read_bytes() if source.exists() else None) != original:
+                    raise ValueError('Документ изменился во время запуска')
+                content = generated
             template = factory.ROOT / 'factory' / 'templates' / name
             if not content.strip() or (template.is_file() and content.strip() ==
                     template.read_text(encoding='utf-8').replace('{name}', factory.read_state(project)['name']).strip()):
@@ -171,6 +176,10 @@ def finish(project, task_id, attempt, summary, *, failure=False):
                 with os.fdopen(fd, 'w', encoding='utf-8') as f:
                     f.write(content)
                 os.replace(tmp, target)
+                if generated is not None:
+                    with open(tmp, 'x', encoding='utf-8') as draft:
+                        draft.write(content)
+                    os.replace(tmp, source)
             finally:
                 Path(tmp).unlink(missing_ok=True)
             result = target.relative_to(project).as_posix()

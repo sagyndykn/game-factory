@@ -1,0 +1,109 @@
+"""Test the paid boundary through the same loopback endpoints as the dashboard."""
+import json
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import dashboard.server as server
+import factory
+import pipeline
+import queue_writer
+
+
+class WriterTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = Path(tmp.name) / 'pilot'
+        factory.initialize(self.project, 'Pilot', quiet=True)
+        pipeline.create(self.project)
+        self.doc = self.project / 'brief.md'
+        self.doc.write_text('Игрок выбирает один цвет.', encoding='utf8')
+        for mocked in [patch.object(server,'GAMES',self.project.parent),
+                       patch.object(queue_writer,'budget',return_value=5),
+                       patch.object(queue_writer,'executable',return_value=Path(sys.executable))]:
+            mocked.start()
+            self.addCleanup(mocked.stop)
+        self.http = server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler)
+        threading.Thread(target=self.http.serve_forever,daemon=True).start()
+        self.addCleanup(self.http.server_close)
+        self.addCleanup(self.http.shutdown)
+
+    def send(self, endpoint, **fields):
+        req = Request(f'http://127.0.0.1:{self.http.server_port}/api/queue/'+endpoint,
+                      json.dumps(dict(id='pilot', **fields)).encode(),
+                      headers={'Host':'127.0.0.1:8765','X-Factory-Token':server.TOKEN,'Content-Type':'application/json'})
+        try:
+            with urlopen(req,timeout=5) as res:
+                return res.status,json.load(res)
+        except HTTPError as exc:
+            return exc.code,json.load(exc)
+
+    def until(self, task, state):
+        for _ in range(100):
+            row = next(t for t in pipeline.describe(pipeline.load(self.project)) if t['id']==task)
+            if row['status']==state:
+                return row
+            time.sleep(.02)
+        self.fail('Task did not reach '+state)
+
+    def test_single_consent_one_run_and_handoff(self):
+        with patch.object(queue_writer,'invoke',return_value='# Карточка\nИгрок сопоставляет цвета.') as invoke:
+            code,preview = self.send('preview',task='scope')
+            self.assertEqual(code,200)
+            self.assertIn('один цвет',preview['prompt'])
+            self.assertEqual(self.send('execute',task='scope',ticket=preview['ticket'])[0],400)
+            with patch.object(queue_writer,'budget',return_value=None):
+                self.assertEqual(self.send('execute',task='scope',approved=True,ticket=preview['ticket'])[0],400)
+            invoke.assert_not_called()
+            def launch(_):
+                return self.send('execute',task='scope',approved=True,ticket=preview['ticket'])[0]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                self.assertCountEqual(pool.map(launch,range(2)),[202,400])
+            row = self.until('scope','completed')
+            self.assertEqual((self.project/row['result']).read_bytes(), self.doc.read_bytes())
+            code,second = self.send('preview',task='design')
+            self.assertEqual(code,200)
+            self.assertIn('сопоставляет цвета',second['prompt'])
+            self.assertEqual(self.send('execute',task='design',approved=True,ticket=preview['ticket'])[0],400)
+            invoke.assert_called_once()
+
+    def test_stale_preview_failure_and_retry(self):
+        with patch.object(queue_writer,'invoke',side_effect=ValueError('CLI unavailable')) as invoke:
+            _,prev = self.send('preview',task='scope')
+            self.doc.write_text('Changed',encoding='utf8')
+            self.assertEqual(self.send('execute',task='scope',approved=True,ticket=prev['ticket'])[0],400)
+            invoke.assert_not_called()
+            _,prev = self.send('preview',task='scope')
+            self.assertEqual(self.send('execute',task='scope',approved=True,ticket=prev['ticket'])[0],202)
+            row = self.until('scope','failed')
+            self.assertIsNone(row['result'])
+            self.assertEqual(self.doc.read_text(encoding='utf8'),'Changed')
+            self.assertEqual(self.send('execute',task='scope',approved=True,ticket=prev['ticket'])[0],400)
+            self.assertEqual(self.send('preview',task='release')[0],400)
+            invoke.assert_called_once()
+    def test_transport_reads_utf8_result_and_cancels(self):
+        import subprocess
+        process = subprocess.Popen
+        script = """import pathlib,sys,json
+data = sys.stdin.buffer.read()
+target = pathlib.Path(sys.argv[sys.argv.index('-o')+1])
+target.write_text(json.dumps(dict(status='ready',document=data.decode('utf8'))),encoding='utf8')
+"""
+        def offline(args, **kwargs):
+            self.assertIn('--ignore-user-config',args)
+            self.assertIn('read-only',args)
+            self.assertNotIn('--oss',args)
+            return process([sys.executable,'-c',script,*args[1:]],**kwargs)
+        with patch.object(queue_writer.subprocess,'Popen',side_effect=offline):
+            self.assertEqual(queue_writer.invoke('offline','Готовый документ',lambda: True),'Готовый документ\n')
+            script = "import sys,time; sys.stdin.buffer.read(); time.sleep(15)"
+            with self.assertRaisesRegex(ValueError,'остановлена'):
+                queue_writer.invoke('offline','task',lambda: False)

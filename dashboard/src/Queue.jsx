@@ -8,6 +8,7 @@ export default function Queue({project, api, action, busy}) {
   const [selected, setSelected] = useState('');
   const [note, setNote] = useState('');
   const [version, setVersion] = useState(0);
+  const [preview, setPreview] = useState(null);
   useEffect(()=>{
     let active = true, timer;
     async function update() {
@@ -35,8 +36,22 @@ export default function Queue({project, api, action, busy}) {
     {tasks&&<><p className="hint">Локальная передача проверит заполненные brief.md и design.md. История попыток сохраняется после перезапуска.</p>
     <div className="plan-list">{tasks.map(t=><div className="plan-row" key={t.id}><div><strong>{t.title}</strong><small>{t.role} · {t.waiting_for.length?'Ожидает '+t.waiting_for.join(', '):t.summary||''}</small>
     {t.status==='running'&&<small>Ожидаемый файл: {t.expected}</small>}{t.inputs.map(i=><small key={i.task}>Вход: {i.result||i.summary}</small>)}{t.result&&<small>Результат: {t.result}</small>}</div><span>{labels[t.status]} {t.attempt?'· '+t.attempt:''}</span></div>)}</div>
-    <div className="advance"><select aria-label="Задача" value={selected} onChange={e=>{setSelected(e.target.value);setNote('');}}><option value="">Выберите задачу</option>
+    <div className="advance"><select aria-label="Задача" value={selected} onChange={e=>{setSelected(e.target.value);setNote('');setPreview(null);}}><option value="">Выберите задачу</option>
     {tasks.filter(t=>t.id!=='release'&&['running','failed','ready'].includes(t.status)).map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select>
     {current?.status==='running'?<><input aria-label="Краткий результат или причина остановки" value={note} onChange={e=>setNote(e.target.value)} placeholder="Результат или причина остановки"/><button disabled={busy||!note.trim()} onClick={()=>submit('queue/finish')}>Передать результат</button><button disabled={busy||!note.trim()} onClick={()=>submit('queue/fail')}>Прервать попытку</button></>:<button disabled={busy||!current||!['ready','failed'].includes(current.status)} onClick={()=>submit('queue/claim')}>{current?.status==='failed'?'Начать новую попытку':'Взять задачу'}</button>}</div></>}
+    {current&&['scope','design','monetization'].includes(selected)&&['ready','failed'].includes(current.status)&&
+      <div><button className="secondary" disabled={busy} onClick={()=>action(async()=>{
+        setPreview(null);
+        setPreview({...await api('queue/preview',{id:project,task:selected}),task:selected});
+      })}>Посмотреть задание для CLI</button>
+      {preview?.task===selected&&<div><p>{current.role} · {preview.expected} · {preview.prompt.length} знаков задания</p>
+        <details><summary>Что получит исполнитель</summary><pre style={{whiteSpace:'pre-wrap'}}>{preview.prompt}</pre></details>
+        <p>{preview.budget ? 'Бюджет в настройках: '+preview.budget+' USD. Стоимость попытки определяется вашим тарифом. Проверьте лимит у поставщика.' : 'Чтобы разрешать расходы, укажите бюджет в factory/policy.json и настройте лимит у поставщика.'}</p>
+        <button className="primary" disabled={busy||!preview.budget} onClick={()=>action(async()=>{
+          const ticket=preview.ticket; setPreview(null);
+          await api('queue/execute',{id:project,task:selected,ticket,approved:true});
+          setVersion(v=>v+1);
+        })}>Разрешаю расход на одну попытку</button>
+      </div>}</div>}
   </section>;
 }

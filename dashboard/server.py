@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 import factory
 import market
 import pipeline
+import queue_writer
 
 DIST = ROOT / 'dashboard' / 'dist'
 GAMES = ROOT / 'games'
@@ -149,6 +150,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json({'tasks': pipeline.describe(pipeline.create(p))})
             if path == '/api/queue/local':
                 return self.json({'tasks': pipeline.run_local(project(data.get('id')))})
+            if path == '/api/queue/preview':
+                preview, _ = queue_writer.prepare(project(data.get('id')), data.get('task'))
+                return self.json(preview)
+            if path == '/api/queue/execute':
+                return self.json(queue_writer.start(project(data.get('id')), data.get('task'), data), 202)
             if path == '/api/plan/complete':
                 p = project(data.get('id'))
                 return self.json({'tasks': pipeline.complete(p, data.get('task'), data.get('evidence'))})
