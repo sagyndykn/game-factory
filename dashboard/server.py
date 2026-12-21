@@ -17,6 +17,7 @@ import market
 import pipeline
 import queue_writer
 import unity_project
+import unity_quality
 
 DIST = ROOT / 'dashboard' / 'dist'
 GAMES = ROOT / 'games'
@@ -157,6 +158,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json({'tasks': pipeline.describe(pipeline.create(p))})
             if path == '/api/queue/local':
                 return self.json({'tasks': pipeline.run_local(project(data.get('id')))})
+            if path == '/api/queue/test-unity':
+                attempt = data.get('attempt', 0)
+                if type(attempt) is not int or attempt < 0:
+                    raise ValueError('Недопустимый номер попытки')
+                return self.json(unity_quality.start(project(data.get('id')), attempt), 202)
             if path == '/api/queue/preview':
                 preview, _ = queue_writer.prepare(project(data.get('id')), data.get('task'))
                 return self.json(preview)

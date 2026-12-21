@@ -39,6 +39,7 @@ export default function Queue({project, api, action, busy}) {
     <div className="advance"><select aria-label="Задача" value={selected} onChange={e=>{setSelected(e.target.value);setNote('');setPreview(null);}}><option value="">Выберите задачу</option>
     {tasks.filter(t=>t.id!=='release'&&['running','failed','ready'].includes(t.status)).map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select>
     {current?.status==='running'?<><input aria-label="Краткий результат или причина остановки" value={note} onChange={e=>setNote(e.target.value)} placeholder="Результат или причина остановки"/><button disabled={busy||!note.trim()} onClick={()=>submit('queue/finish')}>Передать результат</button><button disabled={busy||!note.trim()} onClick={()=>submit('queue/fail')}>Прервать попытку</button></>:<button disabled={busy||!current||!['ready','failed'].includes(current.status)} onClick={()=>submit('queue/claim')}>{current?.status==='failed'?'Начать новую попытку':'Взять задачу'}</button>}</div></>}
+    {current?.id==='quality'&&['ready','failed'].includes(current.status)&&<button className="secondary" disabled={busy} onClick={()=>submit('queue/test-unity')}>Запустить тесты Unity</button>}
     {current&&['scope','design','monetization','prototype'].includes(selected)&&['ready','failed'].includes(current.status)&&
       <div><button className="secondary" disabled={busy} onClick={()=>action(async()=>{
         setPreview(null);
