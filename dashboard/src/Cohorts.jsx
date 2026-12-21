@@ -1,0 +1,44 @@
+import React, {useEffect, useState} from 'react';
+
+const fields = [
+  ['build','Версия сборки','text'], ['country','Страна, например KZ','text'],
+  ['channel','Канал привлечения','text'], ['currency','Валюта, например KZT','text'],
+  ['cohort_date','Дата начала когорты','date'], ['observation_days','Дней наблюдения','number'],
+  ['started','Начали первую партию','number'], ['finished','Завершили первую партию','number'],
+  ['replayed','Начали вторую партию','number'], ['d1_eligible','Доступны для оценки D1','number'],
+  ['d1_returned','Вернулись на следующий день','number'], ['net_revenue','Поступления после комиссий','money'],
+  ['acquisition_cost','Расходы на привлечение','money'], ['other_cost','Прочие затраты','money'],
+];
+const empty = Object.fromEntries(fields.map(([key])=>[key,'']));
+const initial = {...empty,country:'KZ',currency:'KZT'};
+const fmt = m => m.percent === null ? 'Нет данных' : m.percent+'% ('+m.numerator+' из '+m.denominator+')';
+
+export default function Cohorts({project, api, action, busy}) {
+  const [form,setForm] = useState(initial);
+  const [cohort,setCohort] = useState(null);
+  const [error,setError] = useState('');
+  useEffect(()=>{let alive=true; api('cohorts?id='+encodeURIComponent(project))
+    .then(r=>{if(alive)setCohort(r.cohort)})
+    .catch(e=>{if(alive)setError(e.message)}); return ()=>{alive=false}},[project]);
+  function change(key,value) {setForm(current=>({...current,[key]:value}));}
+  async function save() {
+    const data = {};
+    for(const [key,,type] of fields) {
+      const value = form[key].trim();
+      data[key] = type==='number'||type==='money' ? (value===''?null:Number(value)) : value;
+    }
+    const result = await api('cohorts',{id:project,cohort:data});
+    setCohort(result.cohort);
+  }
+  return <section className="panel"><div className="panel-title"><h3>Результаты игроков и экономика</h3></div>
+    <p className="hint">Одна запись — одна когорта, версия, страна, канал и период. Неизвестные числа оставьте пустыми.</p>
+    {error&&<p role="alert">{error}</p>}
+    {cohort&&<div className="idea-detail"><strong>{cohort.data.country} · {cohort.data.build} · {cohort.data.channel} · {cohort.data.cohort_date} · {cohort.data.observation_days} дней</strong>
+      <p>Завершили первую партию: {fmt(cohort.metrics.completion)}<br/>Начали вторую: {fmt(cohort.metrics.replay)}<br/>Вернулись на следующий день: {fmt(cohort.metrics.d1)}</p>
+      <p>Поступления на начавшего: {cohort.metrics.revenue_per_player ?? 'нет данных'} {cohort.data.currency}<br/>Поступления минус указанные затраты: {cohort.metrics.result ?? 'нет данных'} {cohort.data.currency}</p></div>}
+    <details><summary>Записать результаты когорты</summary><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:12,margin:'12px 0'}}>
+      {fields.map(([key,label,type])=><label key={key} style={{display:'grid',gap:4,fontSize:13}}>{label}<input type={type==='money'?'number':type} min={type==='number'||type==='money'?0:undefined} step={type==='money'?'0.01':undefined} value={form[key]} onChange={e=>change(key,e.target.value)}/></label>)}
+    </div><p className="hint">D1 — только игроки, для которых прошёл следующий календарный день. Затраты и поступления в одной валюте и за один период. Тестовые сессии исключите.</p>
+    <button className="secondary" disabled={busy} onClick={()=>action(save)}>Сохранить запись</button></details>
+  </section>;
+}
