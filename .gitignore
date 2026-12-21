@@ -1,15 +1,6 @@
 __pycache__/
 *.py[cod]
-games/**/Library/
-games/**/Temp/
-games/**/Obj/
-games/**/Logs/
-games/**/Build/
-games/**/Builds/
-games/**/*.apk
-games/**/*.aab
-games/**/pipeline.json
-games/idea-*/
+games/
 market-data/
 dashboard/node_modules/
 dashboard/dist/
