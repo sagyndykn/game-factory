@@ -57,15 +57,32 @@ class AssetCatalogTest(unittest.TestCase):
         self.assertFalse(assets_catalog.recommend(self.card)['has_design'])
         (self.card/'design.md').write_text('# Дизайн\n- Правила: Платформер с прыжками\n- Интерфейс: кнопки и звуки\n- Стиль: 2D и 3D персонаж и музыка\n', encoding='utf8')
         result = assets_catalog.recommend(self.card)
-        self.assertEqual({item['id'] for item in result['recommendations']}, {'platformer','ui','ui_audio'})
-        self.assertIn('3D-модели', result['missing'])
-        self.assertIn('музыка', result['missing'])
+        self.assertEqual({item['id'] for item in result['recommendations']}, {'platformer','ui','ui_audio','calm_music','blocky_characters'})
+        self.assertEqual(result['missing'], [])
         (self.card/'design.md').write_text('- Правила: 3D платформер', encoding='utf8')
         self.assertNotIn('platformer', {item['id'] for item in assets_catalog.recommend(self.card)['recommendations']})
         (self.card/'design.md').write_text('- Правила: Головоломка с блоками', encoding='utf8')
         result = assets_catalog.recommend(self.card)
-        self.assertEqual(result['recommendations'], [])
-        self.assertIn('графика головоломки', result['missing'])
+        self.assertEqual([x['id'] for x in result['recommendations']], ['puzzle'])
+        self.assertEqual(result['missing'], [])
+
+    def test_only_selected_pack_files_are_imported(self):
+        data=fixture({'root/sprites/License.txt':self.license,
+                      'root/sprites/block.png':b'\x89PNG\r\n\x1a\nfixture',
+                      'root/other/hidden.png':b'\x89PNG\r\n\x1a\nother'})
+        spec=self.spec(data)
+        spec.update(prefix='sprites/', license_path='sprites/License.txt')
+        with patch.dict(assets_catalog.CATALOG, {'test':spec},clear=True), patch.object(assets_catalog,'fetch',return_value=data):
+            self.assertEqual(assets_catalog.install(self.card,'test')['count'],1)
+            metadata=json.loads((self.card/'asset-library/test/SOURCE.json').read_text(encoding='utf8'))
+            self.assertEqual(list(metadata['files'].values()), ['sprites/block.png'])
+
+    def test_bad_media_signature_is_rejected(self):
+        data=fixture({'root/sprites/License.txt':self.license, 'root/sprites/block.png':b'not a png'})
+        spec=self.spec(data);spec.update(prefix='sprites/',license_path='sprites/License.txt')
+        with patch.dict(assets_catalog.CATALOG, {'test':spec},clear=True), patch.object(assets_catalog,'fetch',return_value=data):
+            with self.assertRaises(ValueError): assets_catalog.install(self.card,'test')
+            self.assertFalse((self.card/'asset-library/test').exists())
 
     def test_rejects_changed_archive_and_unknown_pack(self):
         data=fixture({'License.txt':self.license,'image.png':b'x'})

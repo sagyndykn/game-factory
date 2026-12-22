@@ -103,7 +103,7 @@ def prepare(project, task_id):
                         "Добавьте поле scene: background в формате #RRGGBB и массив objects (до 16). "
                         "Объект: name (латинские буквы, цифры и подчёркивание), x, y, scale, color (#RRGGBB); необязательный sprite — относительный путь к готовому PNG внутри FactoryLibrary. "
                         "Координаты от -20 до 20, scale от 0.1 до 10. "
-                        "Звуки загружайте из Resources/FactoryLibrary по имени без расширения. "
+                        "Звуки и музыку загружайте из Resources/FactoryLibrary по имени без расширения. FBX-модели доступны через Resources.Load<GameObject>; анимации встроены в FBX. "
                         "Не создавайте FactoryTelemetry.cs или FactoryRewardedAds.cs. "
                         "Создайте игровую петлю и экран через RuntimeInitializeOnLoadMethod, используя готовые ресурсы. "
                         "При фактическом начале первой партии вызовите Debug.Log(\"GF_ROUND:START\"), "

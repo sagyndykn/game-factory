@@ -88,11 +88,35 @@ def scene_builder(scene):
                               (index,index,index,index,index,color(obj['color'])))
     return """
 using System.IO;
+using System.Linq;
 using UnityEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 public static class FactorySceneBuilder {
+    static void CheckCatalogAssets() {
+        string root = "Assets/Resources/FactoryLibrary";
+        foreach (var pack in new[] { "puzzle", "calm_music", "blocky_characters" }) {
+            string directory = root + "/" + pack;
+            if (!Directory.Exists(directory)) continue;
+            foreach (string file in Directory.GetFiles(directory)) {
+                string path = file.Replace('\\\\', '/');
+                string extension = Path.GetExtension(path).ToLowerInvariant();
+                if (extension == ".png" && AssetDatabase.LoadAssetAtPath<Texture2D>(path) == null)
+                    throw new System.Exception("Texture import failed: " + path);
+                if (extension == ".ogg" && AssetDatabase.LoadAssetAtPath<AudioClip>(path) == null)
+                    throw new System.Exception("Audio import failed: " + path);
+                if (extension == ".fbx") {
+                    var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                    var clips = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__preview__"));
+                    if (model == null || !clips.Any()) throw new System.Exception("Animated model import failed: " + path);
+                    if (!model.GetComponentsInChildren<Renderer>(true).Any(r => r.sharedMaterials.Any(m => m != null && m.mainTexture != null)))
+                        throw new System.Exception("Model texture missing: " + path);
+                }
+            }
+        }
+    }
     public static void Create() {
+        CheckCatalogAssets();
         Directory.CreateDirectory("Assets/Scenes");
         %s
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
