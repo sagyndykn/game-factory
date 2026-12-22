@@ -125,7 +125,7 @@ class Handler(SimpleHTTPRequestHandler):
                 params = parse_qs(urlparse(self.path).query)
                 p = project(params.get('id', [''])[0])
                 factory.read_state(p)
-                return self.json({'packs': assets_catalog.search(params.get('q', [''])[0]), 'installed': assets_catalog.installed(p)})
+                return self.json({'packs': assets_catalog.search(params.get('q', [''])[0]), 'installed': assets_catalog.installed(p), 'suggestions': assets_catalog.recommend(p)})
             except (ValueError, OSError) as exc: return self.json({'error': str(exc)}, 400)
         if path == '/api/unity-project':
             try:

@@ -53,6 +53,20 @@ class AssetCatalogTest(unittest.TestCase):
                 with self.assertRaises(ValueError): assets_catalog.install(self.card,'test')
                 self.assertFalse((self.card/'asset-library/test').exists())
 
+    def test_recommendations_use_only_design_evidence(self):
+        self.assertFalse(assets_catalog.recommend(self.card)['has_design'])
+        (self.card/'design.md').write_text('# Дизайн\n- Правила: Платформер с прыжками\n- Интерфейс: кнопки и звуки\n- Стиль: 2D и 3D персонаж и музыка\n', encoding='utf8')
+        result = assets_catalog.recommend(self.card)
+        self.assertEqual({item['id'] for item in result['recommendations']}, {'platformer','ui','ui_audio'})
+        self.assertIn('3D-модели', result['missing'])
+        self.assertIn('музыка', result['missing'])
+        (self.card/'design.md').write_text('- Правила: 3D платформер', encoding='utf8')
+        self.assertNotIn('platformer', {item['id'] for item in assets_catalog.recommend(self.card)['recommendations']})
+        (self.card/'design.md').write_text('- Правила: Головоломка с блоками', encoding='utf8')
+        result = assets_catalog.recommend(self.card)
+        self.assertEqual(result['recommendations'], [])
+        self.assertIn('графика головоломки', result['missing'])
+
     def test_rejects_changed_archive_and_unknown_pack(self):
         data=fixture({'License.txt':self.license,'image.png':b'x'})
         spec=self.spec(data);spec['sha256']='0'*64

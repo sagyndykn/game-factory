@@ -12,6 +12,7 @@ export default function UnitySetup({project, api, action, busy}) {
   const [query,setQuery] = useState('');
   const [packs,setPacks] = useState([]);
   const [installed,setInstalled] = useState([]);
+  const [suggestions,setSuggestions] = useState(null);
   useEffect(()=>{
     let active=true;
     api('unity-project?id='+encodeURIComponent(project)).then(data=>{
@@ -42,7 +43,7 @@ export default function UnitySetup({project, api, action, busy}) {
   useEffect(()=>{
     let active=true;
     api('assets?id='+encodeURIComponent(project)+'&q='+encodeURIComponent(query)).then(data=>{
-      if(active) {setPacks(data.packs);setInstalled(data.installed)}
+      if(active) {setPacks(data.packs);setInstalled(data.installed);setSuggestions(data.suggestions)}
     }).catch(e=>{if(active) setError(e.message)});
     return ()=>{active=false};
   },[project,query,refresh]);
@@ -67,6 +68,14 @@ export default function UnitySetup({project, api, action, busy}) {
     <hr/>
     <strong>Бесплатные готовые ресурсы</strong>
     <p>Каталог содержит проверенные наборы CC0; файлы добавляются в копию Unity-проекта при выполнении задачи. Интернет нужен только для скачивания.</p>
+    <div aria-live="polite">
+      <strong>Подбор по дизайну</strong>
+      {!suggestions?.has_design && <p>Заполните дизайн игры, чтобы получить рекомендации.</p>}
+      {suggestions?.has_design && suggestions.recommendations.length===0 && <p>Точного совпадения в каталоге пока нет.</p>}
+      {suggestions?.recommendations.map(item=><p key={item.id}>{item.title} — {item.reason}{installed.includes(item.id)?' · добавлен':''}</p>)}
+      {suggestions?.missing.length>0 && <p>Нужна ручная проверка и подбор: {suggestions.missing.join(', ')}.</p>}
+      <p>Рекомендации основаны на словах в дизайне; проверьте соответствие игре перед использованием.</p>
+    </div>
     <input aria-label="Поиск ресурсов" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Поиск: 2d, звук, интерфейс"/>
     {packs.length===0&&<p>Наборов по запросу нет.</p>}
     {packs.map(pack=><div key={pack.id} style={{margin:'8px 0'}}>

@@ -33,6 +33,51 @@ def search(query=''):
             if all(w in (item['title']+' '+item['tags']).casefold() for w in words)]
 
 
+# Explicit keywords keep the suggestions predictable and avoid model requests.
+RECOMMENDATIONS = {
+    'platformer': ('платформер', 'platformer', 'прыжк', 'jumping', 'side scroller'),
+    'ui': ('интерфейс', 'кнопк', 'меню', 'interface', 'button', 'menu', 'hud'),
+    'ui_audio': ('звук', 'аудио', 'sound', 'audio', 'sfx', 'щелч'),
+}
+MISSING_CATEGORIES = {
+    '3D-модели': ('3d', 'трехмер', 'трёхмер', 'модел', 'model'),
+    'анимация персонажей': ('анимац', 'animation', 'animated'),
+    'музыка': ('музык', 'music', 'мелод', 'soundtrack'),
+    'графика головоломки': ('головолом', 'puzzle', 'block blast', 'три в ряд', 'match-3'),
+}
+
+
+def recommend(card):
+    factory.read_state(card)
+    path = Path(card)/'design.md'
+    if not path.is_file(): return {'recommendations':[], 'missing':[], 'has_design':False}
+    with path.open('rb') as stream:
+        raw = stream.read(65537)
+    if len(raw)>65536: raise ValueError('Сократите дизайн до 64 КБ')
+    design = raw.decode('utf-8-sig')
+    # Empty headings in the initial template are not evidence for an asset.
+    substantive = []
+    for line in design.splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'): continue
+        if line.startswith('-') and ':' in line:
+            line = line.partition(':')[2].strip()
+        if line: substantive.append(line)
+    text = ' '.join(substantive).casefold()
+    if not text: return {'recommendations':[], 'missing':[], 'has_design':False}
+    def matches(words):
+        return [word for word in words if re.search(r'(?<![\w])'+re.escape(word), text)]
+    recommendations=[]
+    for key, words in RECOMMENDATIONS.items():
+        found=matches(words)
+        if key == 'platformer' and matches(('3d', 'трехмер', 'трёхмер')) and not matches(('2d', 'двухмер')):
+            continue
+        if found and key in CATALOG:
+            recommendations.append({'id':key,'title':CATALOG[key]['title'],'reason':'В дизайне найдено: '+', '.join(found[:3])})
+    missing=[name for name, words in MISSING_CATEGORIES.items() if matches(words)]
+    return {'recommendations':recommendations,'missing':missing,'has_design':True}
+
+
 def fetch(url):
     req = urllib.request.Request(url, headers={'User-Agent':'GameFactory/1.0'})
     with urllib.request.urlopen(req, timeout=30) as response:
